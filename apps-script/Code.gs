@@ -946,8 +946,19 @@ function controllerData_(ss) {
   const recent = wl.slice(-25).reverse().map(function (w) {
     return { date: fmtDate_(asDate_(w["Date"])), reg: w["Matrícula"], type: w["Type"], workshop: w["Workshop"], total: num_(w["Total cost"]), work: String(w["Work done"] || "").split("\n")[0] };
   });
+  // the newest driver checks, latest received first, for the front of the vehicle page
+  const tz = ss.getSpreadsheetTimeZone(), siteOf = {};
+  state.list.forEach(function (v) { siteOf[normReg_(v.reg)] = v; });
+  const checks = table_(ss, "Checklists").rows.map(function (c) {
+    const rec = c["Received"] instanceof Date ? c["Received"] : asDate_(c["Date"]), v = siteOf[normReg_(c["Matrícula"])];
+    return { t: rec ? rec.getTime() : 0, received: rec ? Utilities.formatDate(rec, tz, "dd MMM yyyy HH:mm") : "", date: fmtDate_(asDate_(c["Date"])),
+      reg: v ? v.reg : prettyReg_(c["Matrícula"]), make: v ? v.make : c["Vehicle"], site: v ? v.site : c["Department"], km: num_(c["Km"]),
+      by: [c["Inspector"], c["Second person (lights)"]].filter(String).join(" / "), type: c["Check type"], result: c["Result"],
+      problems: num_(c["Problems"]) || 0, details: String(c["Problem details"] || ""), starts: c["Vehicle starts"] || "", running: c["Running well"] || "",
+      warnings: String(c["Warnings"] || ""), edits: num_(c["Edits"]) || 0 };
+  }).sort(function (a, b) { return b.t - a.t; }).slice(0, 40);
   return { ok: true, fleet: fleet, defects: defects, workshops: Object.keys(workshops).sort(), parts: parts, recent: recent,
-    types: WORK_TYPES, currency: state.set["Currency"] };
+    checks: checks, types: WORK_TYPES, currency: state.set["Currency"] };
 }
 
 /** The newest driver check on a vehicle, for the controller's vehicle page (starting first). */

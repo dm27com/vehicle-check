@@ -86,8 +86,8 @@
       `<optgroup label="${esc(s)}">` + DATA.fleet.filter(v => v.site === s).sort((a, b) => a.reg.localeCompare(b.reg))
         .map(v => `<option value="${esc(v.reg)}"${v.openDefects ? ' class="fault"' : ""}>${esc(v.reg)} – ${esc(v.make)}${v.active ? "" : " (inactive)"}${v.openDefects ? " ⚠ " + v.openDefects + " fault" + (v.openDefects > 1 ? "s" : "") : ""}</option>`).join("") + "</optgroup>").join("");
     sel.value = cur; shadeReg();
-    const vs = $("#vsel"), vcur = vs.value || store.get("vreg", "");
-    vs.innerHTML = sel.innerHTML; vs.value = vcur; vs.classList.toggle("fault", !!(vs.selectedOptions[0] && vs.selectedOptions[0].classList.contains("fault")));
+    const vs = $("#vsel"), vcur = vs.value;
+    vs.innerHTML = sel.innerHTML.replace('<option value="">– choose vehicle –</option>', '<option value="">📋 Latest checks – all vehicles</option>'); vs.value = vcur; vs.classList.toggle("fault", !!(vs.selectedOptions[0] && vs.selectedOptions[0].classList.contains("fault")));
     form.type.innerHTML = '<option value="">– choose –</option>' + DATA.types.map(t => `<option>${esc(t)}</option>`).join("");
     const parts = new Set((window.SERVICE_PARTS || []).map(p => p.en).concat(Object.keys(DATA.parts || {})));
     $("#partNames").innerHTML = [...parts].sort().map(p => `<option value="${esc(p)}">`).join("");
@@ -129,8 +129,7 @@
     const vs = $("#vsel"), v = DATA && DATA.fleet.find(x => x.reg === vs.value), out = $("#vsum");
     vs.classList.toggle("fault", !!(vs.selectedOptions[0] && vs.selectedOptions[0].classList.contains("fault")));
     if (!DATA) return;
-    if (!v) { out.innerHTML = '<div class="card muted">Choose a vehicle to see its summary.</div>'; return; }
-    store.set("vreg", v.reg);
+    if (!v) return renderFeed();
     const c = v.check, ds = DATA.defects.filter(d => d.reg === v.reg)
       .sort((a, b) => (b.item === START_ITEM) - (a.item === START_ITEM));
     const startOpen = c && ds.find(d => d.item === START_ITEM && d.sid === c.sid); // the problem from the newest check
@@ -166,12 +165,30 @@
             <small>${esc(d.date)} · ${esc(d.by)} · <span class="pill ${d.status === "In progress" ? "p-Due" : "p-OVERDUE"}">${esc(d.status)}</span></small></li>`).join("")}</ol>`
           : '<p class="muted">No open problems on this vehicle.</p>'}
       </div>
-      <div class="actions"><button type="button" class="btn" id="goWork">Record work on ${esc(v.reg)} →</button></div>`;
+      <div class="actions"><button type="button" class="btn sec" id="goFeed">← Latest checks</button><button type="button" class="btn" id="goWork">Record work on ${esc(v.reg)} →</button></div>`;
+    $("#goFeed").addEventListener("click", () => { $("#vsel").value = ""; showTab("vehicle"); scrollTo(0, 0); });
     $("#goWork").addEventListener("click", () => {
       form.reg.value = v.reg; shadeReg(); vehicleChanged(); saveDraft(); showTab("work"); scrollTo(0, 0);
     });
   }
-  $("#vsel").addEventListener("change", () => showTab("vehicle"));
+  $("#vsel").addEventListener("change", () => { showTab("vehicle"); scrollTo(0, 0); });
+
+  // latest driver checks, newest received at the top, problems highlighted
+  function renderFeed() {
+    const list = DATA.checks || [];
+    const badge = c => c.starts === "No" ? '<span class="tag t-bad">⛔ WILL NOT START</span>'
+      : c.result === "ALL OK" ? '<span class="tag t-ok">✓ All OK</span>'
+      : `<span class="tag t-bad">⚠ ${c.problems} problem${c.problems === 1 ? "" : "s"}</span>` + (c.running === "No" ? ' <span class="tag t-warn">Not running well</span>' : "");
+    $("#vsum").innerHTML = `<div class="card"><h2>Latest checks <span class="muted small">– newest received first · click one to open the vehicle</span></h2>
+      ${list.length ? `<div class="feed">${list.map(c => `
+        <div class="chk ${c.starts === "No" || c.problems ? "bad" : "ok"}" data-reg="${esc(c.reg)}">
+          <div class="chead"><span class="when">${esc(c.received)}</span><b class="reg">${esc(c.reg)}</b><span class="muted">${esc(c.make)} · ${esc(c.site)}</span>${badge(c)}${c.edits ? ' <span class="tag t-grey">edited</span>' : ""}</div>
+          <div class="meta">${esc(c.type)} check ${esc(c.date)} · ${esc(c.by)}${c.km ? " · " + fmt(c.km) + " km" : ""}</div>
+          ${c.details ? `<ul class="pd">${c.details.split("\n").filter(Boolean).map(l => { const i = l.indexOf(": "); return `<li>${i > 0 ? `<b>${esc(l.slice(0, i))}</b>: ${esc(l.slice(i + 2))}` : esc(l)}</li>`; }).join("")}</ul>` : ""}
+          ${c.warnings ? `<div class="warnl">⚠ ${esc(c.warnings)}</div>` : ""}
+        </div>`).join("")}</div>` : '<p class="muted">No checks received yet.</p>'}</div>`;
+    $$("#vsum .chk").forEach(el => el.addEventListener("click", () => { $("#vsel").value = el.dataset.reg; showTab("vehicle"); scrollTo(0, 0); }));
+  }
 
   // ---------- vehicle info + its open defects ----------
   function vehicleChanged() {
