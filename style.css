@@ -118,3 +118,5 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
     linear-gradient(118deg, #b57636 0%, #d89e51 14%, #f0be6e 24%, #fce5ad 31%, #f0be6e 38%, #c98a42 50%,
       #b57636 57%, #d89e51 66%, #fad58b 76%, #fdf2cc 81%, #f0be6e 87%, #c98a42 100%);}
 h2{text-shadow:0 1px 0 rgba(255,240,200,.45)}
+.item.start .subq{font-weight:600;font-size:15px;margin-top:12px}
+.nostart-note{background:#fff8e6;border:1px solid #f0d9a6;border-radius:var(--r);padding:10px 12px;margin:0 0 10px;font-size:14px;color:var(--ink)}

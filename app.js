@@ -131,8 +131,20 @@
     return "";
   }
   const isBad = v => v === "bad" || v === "yes";
+  // Question 1: does the vehicle start? Kept in form.items.starts = { v: "yes"|"no", run, why, note, photos }
+  const START_IT = { id: "starts", en: "Vehicle starts & runs", pt: "A viatura arranca e trabalha" };
+  const startOf = f => (f.items && f.items.starts) || {};
+  const noStart = f => startOf(f).v === "no";
+  function startProblem(f) {
+    const s = startOf(f), note = String(s.note || "").trim();
+    if (s.v === "no") return "Will not start – " + (note || (s.why === "yes" ? "reason given: none" : "reason unknown"));
+    if (s.v === "yes" && s.run === "no") return "Not running well – " + note;
+    return "";
+  }
   function defectsOf(f) {
-    return ITEMS.filter(it => f.items[it.id] && isBad(f.items[it.id].v)).map(it => ({ it, note: f.items[it.id].note || "" }));
+    const sp = startProblem(f);
+    return (sp ? [{ it: START_IT, note: sp }] : [])
+      .concat(ITEMS.filter(it => f.items[it.id] && isBad(f.items[it.id].v)).map(it => ({ it, note: f.items[it.id].note || "" })));
   }
   function warningsOf(f) {
     const w = [];
@@ -158,6 +170,10 @@
         "Result": defects.length ? "PROBLEMS" : "ALL OK", "Problems": defects.length,
         "Warnings": warnings.join("; ")
       };
+      const st = startOf(f), yn = v => v === "yes" ? "Yes" : v === "no" ? "No" : "";
+      row["Vehicle starts"] = yn(st.v);
+      row["Running well"] = st.v === "yes" ? yn(st.run) : "";
+      row["Knows why it won't start"] = st.v === "no" ? yn(st.why) : "";
       ITEMS.forEach(it => {
         const a = f.items[it.id] || {};
         row[it.en] = a.v === "ok" ? "✓" : a.v === "bad" ? "X" : a.v === "yes" ? "Yes" : a.v === "no" ? "No" : "";
@@ -168,6 +184,7 @@
       row["Problem details"] = defects.map(d => d.it.en + ": " + d.note).join("\n");
       row["Remarks"] = f.remarks;
       row["Submitted on phone"] = rec.created; row["App language"] = rec.lang.toUpperCase();
+      (st.photos || []).forEach((p, i) => photos.push({ ref: "starts", name: "Starting " + (i + 1), mime: "image/jpeg", data: b64(p) }));
       ITEMS.forEach(it => ((f.items[it.id] || {}).photos || []).forEach((p, i) => photos.push({ ref: it.id, name: it.en + " " + (i + 1), mime: "image/jpeg", data: b64(p) })));
       (f.remarkPhotos || []).forEach((p, i) => photos.push({ ref: "remarks", name: "Remarks " + (i + 1), mime: "image/jpeg", data: b64(p) }));
       return Object.assign(base, {
@@ -324,7 +341,9 @@
       </div>
       <div class="progress"><div class="bar"><i id="pbar"></i></div><small id="ptext"></small></div>
       <h2 style="margin-top:6px">${t("checklist")}</h2>
-      ${ITEMS.map((it, i) => itemHtml(it, i)).join("")}
+      ${startHtml()}
+      <div class="nostart-note ${noStart(f) ? "" : "hidden"}" id="noStartNote">ℹ️ ${t("noStartNote")}</div>
+      ${ITEMS.map((it, i) => itemHtml(it, i + 1)).join("")}
       <h2>${t("remarks")}</h2>
       <div class="card"><textarea name="remarks" rows="4" placeholder="${t("remarksPh")}">${esc(f.remarks)}</textarea>${photoStrip(f.remarkPhotos, "remarks")}</div>
       <div class="stop">⛔ ${t("stopWork")}</div>
@@ -332,10 +351,43 @@
       <div class="footer"><button class="btn" id="submitBtn">${form.editOf ? t("saveChanges") : t("submit")}</button></div>`;
     bindCommon();
     $$("[data-item]").forEach(el => bindItem(el));
+    bindStart();
     $("#submitBtn").onclick = submitCheck;
     updateProgress(); ["inspExp", "licExp", "insExp"].forEach(showExpiry);
   }
 
+  function ynButtons(key, val) {
+    return `<div class="choice"><button type="button" class="good ${val === "yes" ? "on" : ""}" data-${key}="yes">${t("yes")}</button><button type="button" class="bad ${val === "no" ? "on" : ""}" data-${key}="no">${t("no")}</button></div>`;
+  }
+  function startHtml() {
+    const s = startOf(form), bad = s.v === "no" || (s.v === "yes" && s.run === "no"), done = s.v === "no" ? !!s.why : s.v === "yes" ? !!s.run : false;
+    const noteOn = s.v === "no" || (s.v === "yes" && s.run === "no");
+    const ph = s.v === "no" ? (s.why === "yes" ? t("describeWhy") : t("describeWhyUnknown")) : t("describeRun");
+    return `<div class="item start ${done ? (bad ? "isbad" : "isok") : ""}" id="it-starts">
+      <div class="head"><span class="num">1</span><span class="name">${t("startQ")}</span></div>
+      ${ynButtons("st", s.v)}
+      <div class="sub ${s.v === "yes" ? "" : "hidden"}" id="stRun"><div class="subq">${t("runQ")}</div>${ynButtons("run", s.run)}</div>
+      <div class="sub ${s.v === "no" ? "" : "hidden"}" id="stWhy"><div class="subq">${t("whyQ")}</div>${ynButtons("why", s.why)}</div>
+      <div class="sub badbox ${noteOn ? "" : "hidden"}" id="stNote">
+        <textarea rows="2" data-stnote placeholder="${esc(ph)}">${esc(s.note || "")}</textarea>
+        ${photoStrip(s.photos, "starts")}
+      </div>
+    </div>`;
+  }
+  function bindStart() {
+    const el = $("#it-starts"); if (!el) return;
+    const s = () => (form.items.starts = form.items.starts || {});
+    const redraw = () => {
+      const keepNote = s().note, keepPh = s().photos;
+      el.outerHTML = startHtml(); bindStart();
+      $("#noStartNote").classList.toggle("hidden", !noStart(form));
+      void keepNote; void keepPh; updateProgress(); saveDraft();
+    };
+    $$("[data-st]", el).forEach(b => b.onclick = () => { s().v = b.dataset.st; el.classList.remove("err"); redraw(); });
+    $$("[data-run]", el).forEach(b => b.onclick = () => { s().run = b.dataset.run; redraw(); if (b.dataset.run === "no") setTimeout(() => $("[data-stnote]").focus(), 50); });
+    $$("[data-why]", el).forEach(b => b.onclick = () => { s().why = b.dataset.why; redraw(); if (b.dataset.why === "yes") setTimeout(() => $("[data-stnote]").focus(), 50); });
+    $("[data-stnote]", el).oninput = e => { s().note = e.target.value; e.target.classList.remove("err"); saveDraft(); };
+  }
   function itemHtml(it, i) {
     const a = form.items[it.id] || {}, L = it.kind === "yesno";
     const cls = a.v ? (isBad(a.v) ? "isbad" : "isok") : "";
@@ -387,9 +439,9 @@
   }
 
   function updateProgress() {
-    const n = ITEMS.filter(it => form.items[it.id] && form.items[it.id].v).length;
-    $("#pbar").style.width = (100 * n / ITEMS.length) + "%";
-    $("#ptext").textContent = t("progress", { n, t: ITEMS.length });
+    const n = ITEMS.filter(it => form.items[it.id] && form.items[it.id].v).length + (startOf(form).v ? 1 : 0), tot = ITEMS.length + 1;
+    $("#pbar").style.width = (100 * n / tot) + "%";
+    $("#ptext").textContent = t("progress", { n, t: tot });
   }
 
   // ---------- fleet drop-down (from the Service Schedule workbook, fleet.js) ----------
@@ -512,11 +564,17 @@
   }
   async function submitCheck() {
     const f = form, errs = [];
-    let first = req(["matricula", "km", "vehicle", "date", "inspector1", "inspector2"], errs,
+    let first = req(["matricula", "km", "vehicle", "date", "inspector1"].concat(noStart(f) ? [] : ["inspector2"]), errs,
       { matricula: t("matricula"), km: t("km"), vehicle: t("vehicle"), date: t("date"), inspector1: t("inspector1"), inspector2: t("inspector2") });
-    const unanswered = ITEMS.filter(it => !(f.items[it.id] && f.items[it.id].v));
+    const st = startOf(f), stEl = $("#it-starts");
+    if (!st.v || (st.v === "yes" && !st.run) || (st.v === "no" && !st.why)) { stEl.classList.add("err"); first = first || stEl; errs.push(t("mStart")); }
+    else if ((st.v === "yes" && st.run === "no") || (st.v === "no" && st.why === "yes")) {
+      if (!String(st.note || "").trim()) { const n = $("[data-stnote]"); n.classList.add("err"); first = first || n; errs.push(t("mStartNote")); }
+    }
+    // A vehicle that will not start can't be driven, so the other items become optional
+    const unanswered = noStart(f) ? [] : ITEMS.filter(it => !(f.items[it.id] && f.items[it.id].v));
     unanswered.forEach(it => { const el = $("#it-" + it.id); el.classList.add("err"); first = first || el; });
-    if (unanswered.length) errs.push(t("mItems", { n: unanswered.length }) + " (" + unanswered.map(it => ITEMS.indexOf(it) + 1).join(", ") + ")");
+    if (unanswered.length) errs.push(t("mItems", { n: unanswered.length }) + " (" + unanswered.map(it => ITEMS.indexOf(it) + 2).join(", ") + ")");
     ITEMS.forEach(it => {
       const a = f.items[it.id];
       if (a && isBad(a.v) && !String(a.note || "").trim()) { const n = $("#it-" + it.id + " [data-note]"); n.classList.add("err"); first = first || n; errs.push(t("mComment", { item: itemName(it) })); }

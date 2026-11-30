@@ -120,6 +120,8 @@ function doPost(e) {
         });
       }
     }
+    // Email the fleet controller (never stops the report being saved)
+    try { notifyController_(ss, body, row, !!old, folder, byRef); } catch (mailErr) { console.warn("controller email failed: " + mailErr); }
     return json_({ ok: true });
   } catch (err) {
     return json_({ ok: false, error: String(err) });
@@ -207,7 +209,7 @@ function formatRow_(sh, r, h, vals, obj) {
   const ei = h.indexOf("Edits");
   if (ei >= 0 && Number(obj["Edits"]) > 0) sh.getRange(r, ei + 1).setBackground("#e8f0fe").setFontWeight("bold");
   if (sh.getName() === "Edit Log") { sh.getRange(r, h.indexOf("Changes") + 1).setWrap(true); return; }
-  h.forEach(function (k, i) { if (vals[i] === "X" || (vals[i] === "Yes" && /damage|Noises/i.test(k))) sh.getRange(r, i + 1).setBackground("#fdeaea").setFontColor("#c62828").setFontWeight("bold"); });
+  h.forEach(function (k, i) { if (vals[i] === "X" || (vals[i] === "Yes" && /damage|Noises/i.test(k)) || (vals[i] === "No" && /^(Vehicle starts|Running well)$/.test(k))) sh.getRange(r, i + 1).setBackground("#fdeaea").setFontColor("#c62828").setFontWeight("bold"); });
 }
 
 function photoLink_(links, folder) {
@@ -1186,4 +1188,91 @@ function saveRunningCost_(ss, body) {
   const h = headers_(sh);
   ["Amount", "Litres", "Km"].forEach(function (k) { sh.getRange(at, h.indexOf(k) + 1).setNumberFormat("#,##0.##"); });
   return { ok: true, row: at };
+}
+
+// =====================================================================================
+//  INSTANT EMAIL TO THE FLEET CONTROLLER – every check and service report from the phones
+//  Address(es) in Settings ▸ "Fleet controller email" (several allowed, separated by commas).
+// =====================================================================================
+const CONTROLLER_EMAIL_SETTING = "Fleet controller email";
+
+/** Adds a Settings row the first time it is needed; returns the current value. */
+function ensureSetting_(ss, name, value, help) {
+  const st = ss.getSheetByName("Settings");
+  if (!st) return "";
+  const n = st.getLastRow() > 1 ? st.getLastRow() - 1 : 0;
+  const rows = n ? st.getRange(2, 1, n, 2).getValues() : [];
+  for (let i = 0; i < rows.length; i++) if (String(rows[i][0]).trim() === name) return String(rows[i][1] || "").trim();
+  st.appendRow([name, value, help]);
+  st.getRange(st.getLastRow(), 3).setWrap(true).setFontColor("#5d6b7a");
+  return String(value || "").trim();
+}
+
+function notifyController_(ss, body, row, isEdit, folder, byRef) {
+  const to = ensureSetting_(ss, CONTROLLER_EMAIL_SETTING, "",
+    "Gets an email straight away for every vehicle check and service report sent from the phones. Several addresses allowed, separated by commas. Leave blank to switch off.");
+  if (!to) return;
+  const tz = ss.getSpreadsheetTimeZone();
+  const d = function (v) {
+    const x = asDate_(v);
+    return x ? Utilities.formatDate(x, tz, "dd MMM yyyy") : esc_(v);
+  };
+  const reg = row["Matrícula"] || "", veh = row["Vehicle"] || "";
+  const line = function (k, v) { return v === "" || v === null || v === undefined ? "" : '<tr><td style="padding:4px 12px 4px 0;color:#5d6b7a;vertical-align:top">' + esc_(k) + '</td><td style="padding:4px 0;vertical-align:top"><b>' + v + "</b></td></tr>"; };
+  const link = function (url, text) { return '<a href="' + url + '">' + esc_(text) + "</a>"; };
+  const photosUrl = folder ? folder.getUrl() : "";
+  let subj, banner, h = "";
+
+  if (body.sheet === "Checklists") {
+    const problems = (body.defects || []).map(function (x) { return x.row; });
+    const noStart = row["Vehicle starts"] === "No";
+    const flag = noStart ? "WILL NOT START" : problems.length ? problems.length + " problem" + (problems.length > 1 ? "s" : "") : "All OK";
+    subj = (problems.length ? "⚠ " : "✓ ") + "Vehicle check " + reg + " – " + flag + (isEdit ? " (edited)" : "");
+    banner = noStart ? ["#c62828", "⛔ Vehicle will not start"] : problems.length ? ["#c62828", "⚠ " + flag + " found"] : ["#1e8e4e", "✓ All OK"];
+    h += line("Vehicle", esc_(reg + (veh ? " – " + veh : "")));
+    h += line("Site / department", esc_(row["Department"]));
+    h += line("Date", d(row["Date"]));
+    h += line("Km", row["Km"] !== "" ? esc_(fmtNum_(row["Km"])) : "");
+    h += line("Check type", esc_(row["Check type"]));
+    h += line("Checked by", esc_([row["Inspector"], row["Second person (lights)"]].filter(String).join(" / ")));
+    h += line("Starts", esc_(row["Vehicle starts"]) + (row["Running well"] ? " · running well: " + esc_(row["Running well"]) : "") +
+      (row["Knows why it won't start"] ? " · knows why: " + esc_(row["Knows why it won't start"]) : ""));
+    h += line("Warnings", esc_(row["Warnings"]));
+    h += "</table>";
+    if (problems.length) {
+      h += '<h3 style="color:#c62828;margin:18px 0 6px">Problems</h3><ul style="margin:0;padding-left:20px">';
+      body.defects.forEach(function (x) {
+        const urls = byRef[x.ref] || [];
+        h += "<li style=\"margin-bottom:6px\"><b>" + esc_(x.row["Item"]) + "</b>: " + esc_(x.row["Problem"]) +
+          (urls.length ? " – " + urls.map(function (u, i) { return link(u, "photo" + (urls.length > 1 ? " " + (i + 1) : "")); }).join(", ") : "") + "</li>";
+      });
+      h += "</ul>";
+    }
+  } else {
+    subj = "🔧 Service report " + reg + (isEdit ? " (edited)" : "");
+    banner = ["#0b3d5c", "🔧 Service / repair report"];
+    h += line("Vehicle", esc_(reg + (veh ? " – " + veh : "")));
+    h += line("Date", d(row["Date"]));
+    h += line("Km", row["Km"] !== "" ? esc_(fmtNum_(row["Km"])) : "");
+    h += line("Workshop / mechanic", esc_(row["Workshop / mechanic"]));
+    h += line("Entered by", esc_(row["Entered by"]));
+    h += "</table>";
+    const done = [];
+    Object.keys(row).forEach(function (k) {
+      if (row[k] === "✓" || row[k] === "X") {
+        const pn = row[k + " – qty & part no."];
+        done.push("<li>" + (row[k] === "X" ? '<span style="color:#c62828">✗</span> ' : "✓ ") + esc_(k) + (pn ? " – " + esc_(pn) : "") + "</li>");
+      }
+    });
+    if (done.length) h += '<h3 style="margin:18px 0 6px">Parts / work</h3><ul style="margin:0;padding-left:20px">' + done.join("") + "</ul>";
+  }
+  if (row["Remarks"]) h += '<h3 style="margin:18px 0 6px">Remarks</h3><p style="margin:0;white-space:pre-wrap">' + esc_(row["Remarks"]) + "</p>";
+  const links = [link(ss.getUrl() + "#gid=" + ss.getSheetByName(body.sheet).getSheetId(), "Open in the sheet")];
+  if (photosUrl) links.push(link(photosUrl, "All photos"));
+  const html = '<div style="font-family:Arial,sans-serif;font-size:14px;color:#1b2430;max-width:640px">' +
+    '<div style="background:' + banner[0] + ';color:#fff;padding:12px 16px;border-radius:8px;font-size:17px;font-weight:bold">' + esc_(banner[1]) + (isEdit ? " (edited by the driver)" : "") + "</div>" +
+    '<table style="border-collapse:collapse;margin-top:12px">' + h +
+    '<p style="margin-top:18px">' + links.join(" · ") + "</p>" +
+    '<p style="color:#5d6b7a;font-size:12px;margin-top:20px">Automatic email from Frota360. To change who gets these, edit "' + CONTROLLER_EMAIL_SETTING + '" on the Settings tab.</p></div>';
+  MailApp.sendEmail(to, subj, "This email needs HTML to display. Open the sheet: " + ss.getUrl(), { htmlBody: html, name: "Frota360" });
 }
