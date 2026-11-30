@@ -95,6 +95,8 @@ main.is-home{padding-bottom:calc(14px + env(safe-area-inset-bottom))}
 .logo-foot img{width:100%;max-width:260px;height:auto;display:inline-block}
 .logo-top{text-align:center;padding:6px 10px 16px}
 .logo-top img{width:62%;max-width:240px;height:auto;display:inline-block}
+.logo-f360{text-align:center;padding:0 10px 16px}
+.logo-f360 img{width:78%;max-width:300px;height:auto;display:inline-block;border-radius:12px;box-shadow:0 4px 14px rgba(11,42,64,.35)}
 .bigbtn .ico{width:72px}
 .bigbtn .ico img{width:64px;height:44px;object-fit:contain;display:block}
 select.err{border-color:var(--bad)!important;box-shadow:0 0 0 2px var(--badbg)}

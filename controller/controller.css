@@ -4,7 +4,7 @@
 html,body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.4 "Segoe UI",Roboto,Arial,sans-serif}
 .hidden{display:none!important}
 .top{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:14px;background:var(--navy);color:#fff;padding:10px 22px}
-.logo{width:34px;height:34px;border-radius:8px}
+.logo{height:44px;width:auto;display:block}
 .brand{display:flex;flex-direction:column;line-height:1.15;margin-right:20px}
 .brand strong{font-size:18px}.brand span{font-size:12px;opacity:.75}
 nav{display:flex;gap:4px;flex:1}
