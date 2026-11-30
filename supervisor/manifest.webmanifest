@@ -1,7 +1,7 @@
 {
   "id": "./",
   "name": "Frota360 Vehicle Check – Supervisor",
-  "short_name": "VC Supervisor",
+  "short_name": "Frota360 Sup",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

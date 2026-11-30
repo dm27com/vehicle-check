@@ -1,7 +1,7 @@
 {
   "id": "./index.html",
   "name": "Frota360 Vehicle Check – LBH",
-  "short_name": "Vehicle Check",
+  "short_name": "Frota360",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
