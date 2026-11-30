@@ -571,7 +571,8 @@ function fleetState_(ss) {
   table_(ss, "Checklists").rows.forEach(function (c) {
     const v = veh(c["Matrícula"]); if (!v) return;
     const d = asDate_(c["Date"]) || asDate_(c["Received"]), km = num_(c["Km"]);
-    v.checks.push({ date: d, km: km, type: c["Check type"], result: c["Result"] });
+    v.checks.push({ date: d, km: km, type: c["Check type"], result: c["Result"], starts: c["Vehicle starts"] || "", running: c["Running well"] || "",
+      knowsWhy: c["Knows why it won't start"] || "", by: [c["Inspector"], c["Second person (lights)"]].filter(String).join(" / "), sid: String(c["Submission ID"] || "") });
     if (km) v.kms.push({ km: km, date: d });
     ["Inspection expires", "Imposto expires", "Insurance expires"].forEach(function (k) {
       const e = asDate_(c[k]);
@@ -918,13 +919,25 @@ function controllerData_(ss) {
     return { reg: v.reg, make: v.make, site: v.site, active: v.active, interval: v.interval, latestKm: v.latestKm || null,
       nextKm: v.nextKm || null, kmTo: v.kmTo, nextDate: v.nextDate ? fmtDate_(v.nextDate) : "", status: v.status, label: v.label,
       lastCheck: v.lastCheck ? fmtDate_(v.lastCheck) : "", lastService: v.lastSvcDate ? fmtDate_(v.lastSvcDate) : "",
-      openDefects: v.defects.length };
+      openDefects: v.defects.length, check: lastCheckInfo_(v),
+      expiries: ["Inspection expires", "Imposto expires", "Insurance expires"].map(function (k) {
+        return v.exp[k] ? { what: k.replace(" expires", ""), date: fmtDate_(v.exp[k].date), days: daysBetween_(new Date(), v.exp[k].date) } : null;
+      }).filter(Boolean) };
   });
+  // photo links on the Defects tab are HYPERLINK formulas – pull the address out for the vehicle page
+  const photoUrl = {};
+  const dsh = ss.getSheetByName("Defects");
+  if (dsh && dsh.getLastRow() > 1) {
+    const pc = headers_(dsh).indexOf("Photo");
+    if (pc >= 0) dsh.getRange(2, pc + 1, dsh.getLastRow() - 1, 1).getFormulas().forEach(function (f, i) {
+      const m = String(f[0] || "").match(/HYPERLINK\("([^"]+)"/); if (m) photoUrl[i + 2] = m[1];
+    });
+  }
   const defects = [];
   state.list.forEach(function (v) {
     v.defects.forEach(function (d) {
       defects.push({ r: d._r, sid: String(d["Submission ID"]), reg: v.reg, date: fmtDate_(asDate_(d["Date"]) || asDate_(d["Received"])),
-        item: d["Item"], problem: d["Problem"], status: d["Status"] || "Open", by: d["Reported by"] });
+        item: d["Item"], problem: d["Problem"], status: d["Status"] || "Open", by: d["Reported by"], photo: photoUrl[d._r] || "" });
     });
   });
   const wl = table_(ss, "Work Log").rows, pu = table_(ss, "Parts Used").rows;
@@ -935,6 +948,14 @@ function controllerData_(ss) {
   });
   return { ok: true, fleet: fleet, defects: defects, workshops: Object.keys(workshops).sort(), parts: parts, recent: recent,
     types: WORK_TYPES, currency: state.set["Currency"] };
+}
+
+/** The newest driver check on a vehicle, for the controller's vehicle page (starting first). */
+function lastCheckInfo_(v) {
+  if (!v.checks.length) return null;
+  const c = v.checks.slice().sort(function (a, b) { return (a.date || 0) - (b.date || 0); }).pop();
+  return { date: c.date ? fmtDate_(c.date) : "", km: c.km || null, type: c.type || "", result: c.result || "", starts: c.starts,
+    running: c.running, knowsWhy: c.knowsWhy, by: c.by, sid: c.sid, days: c.date ? daysBetween_(c.date, new Date()) : null };
 }
 
 /** POST {kind:"work"} from the controller page. */
@@ -1195,6 +1216,7 @@ function saveRunningCost_(ss, body) {
 //  Address(es) in Settings ▸ "Fleet controller email" (several allowed, separated by commas).
 // =====================================================================================
 const CONTROLLER_EMAIL_SETTING = "Fleet controller email";
+const CONTROLLER_PAGE_URL = "https://dm27com.github.io/vehicle-check/controller/";
 
 /** Adds a Settings row the first time it is needed; returns the current value. */
 function ensureSetting_(ss, name, value, help) {
@@ -1267,7 +1289,8 @@ function notifyController_(ss, body, row, isEdit, folder, byRef) {
     if (done.length) h += '<h3 style="margin:18px 0 6px">Parts / work</h3><ul style="margin:0;padding-left:20px">' + done.join("") + "</ul>";
   }
   if (row["Remarks"]) h += '<h3 style="margin:18px 0 6px">Remarks</h3><p style="margin:0;white-space:pre-wrap">' + esc_(row["Remarks"]) + "</p>";
-  const links = [link(ss.getUrl() + "#gid=" + ss.getSheetByName(body.sheet).getSheetId(), "Open in the sheet")];
+  const links = [link(CONTROLLER_PAGE_URL + "#vehicle/" + encodeURIComponent(normReg_(reg)), "Open the vehicle page"),
+    link(ss.getUrl() + "#gid=" + ss.getSheetByName(body.sheet).getSheetId(), "Open in the sheet")];
   if (photosUrl) links.push(link(photosUrl, "All photos"));
   const html = '<div style="font-family:Arial,sans-serif;font-size:14px;color:#1b2430;max-width:640px">' +
     '<div style="background:' + banner[0] + ';color:#fff;padding:12px 16px;border-radius:8px;font-size:17px;font-weight:bold">' + esc_(banner[1]) + (isEdit ? " (edited by the driver)" : "") + "</div>" +

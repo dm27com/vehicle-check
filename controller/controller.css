@@ -63,3 +63,20 @@ table{border-collapse:collapse;width:100%}
 select option.fault{background:#fdeaea;color:#8b1a1a}
 select.fault{background-color:#fdeaea;border-color:#e8a5a5}
 select option:not(.fault){background:#fff;color:#1b2430}
+
+/* vehicle summary */
+.vpick label{display:flex;align-items:center;gap:10px;font-weight:600;margin:0}.vpick select{max-width:420px}
+select.fault{background-color:#fdeaea;border-color:#e8a5a5}
+.vtitle{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}.vtitle h2{font-size:26px;margin:0;color:var(--navy)}.vtitle>span:not(.pill){color:var(--muted)}
+.facts{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px;margin-top:14px}
+.facts div{background:#f4f6f8;border-radius:8px;padding:8px 10px}.facts span{display:block;font-size:12px;color:var(--muted)}.facts b{font-size:15px}
+.exps{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.exps span{font-size:13px;padding:3px 10px;border-radius:12px;background:#f4f6f8}
+.exps .bad{background:var(--badbg);color:var(--bad);font-weight:700}.exps .warn{background:var(--warnbg);color:var(--warn);font-weight:700}
+.startban{display:flex;align-items:center;gap:14px;border-radius:12px;padding:14px 18px;margin-bottom:14px;border:2px solid}
+.startban .ico{font-size:30px;line-height:1}.startban b{display:block;font-size:20px}.startban small{font-size:14px}
+.s-bad{background:var(--badbg);border-color:var(--bad);color:var(--bad)}.s-warn{background:var(--warnbg);border-color:var(--warn);color:var(--warn)}
+.s-ok{background:var(--okbg);border-color:var(--ok);color:var(--ok)}.s-grey{background:#f4f6f8;border-color:#d5dbe1;color:#5d6b7a}
+.startban small{color:#1b2430}
+.count{display:inline-block;min-width:24px;padding:0 8px;border-radius:12px;background:var(--bad);color:#fff;font-size:14px;text-align:center;vertical-align:middle}
+.probs{margin:0;padding-left:22px}.probs li{padding:8px 0;border-bottom:1px solid #eef1f4}.probs li:last-child{border-bottom:0}
+.probs li.first b{color:var(--bad)}.probs small{color:var(--muted)}

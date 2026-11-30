@@ -48,7 +48,7 @@
       $("#loading").classList.add("hidden"); $("#gate").classList.add("hidden");
       $("#tabs").classList.remove("hidden"); $("#reload").classList.remove("hidden");
       fillLists(); renderFleet(); renderRecent(); vehicleChanged();
-      showTab(location.hash.replace("#", "") || "work");
+      route();
     } catch (e) {
       $("#loading").innerHTML = '<span class="err">Could not reach the Sheet: ' + esc(e.message) + '</span> <button class="btn sec" onclick="location.reload()">Try again</button>';
     }
@@ -60,13 +60,23 @@
   $("#reload").addEventListener("click", () => load());
 
   // ---------- tabs ----------
+  const TABS = ["vehicle", "work", "fleet", "recent"];
   function showTab(t) {
-    if (!["work", "fleet", "recent"].includes(t)) t = "work";
+    if (!TABS.includes(t)) t = "vehicle";
     $$("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === t));
-    ["work", "fleet", "recent"].forEach(x => $("#tab-" + x).classList.toggle("hidden", x !== t));
-    history.replaceState(null, "", "#" + t);
+    TABS.forEach(x => $("#tab-" + x).classList.toggle("hidden", x !== t));
+    if (t === "vehicle") renderVehicle();
+    history.replaceState(null, "", "#" + t + (t === "vehicle" && $("#vsel").value ? "/" + normReg($("#vsel").value) : ""));
   }
   $$("#tabs button").forEach(b => b.addEventListener("click", () => showTab(b.dataset.tab)));
+  // #vehicle/ACI668MC (the link in the controller emails) opens that vehicle's summary
+  function route() {
+    const [t, r] = location.hash.replace("#", "").split("/");
+    if (r && DATA) { const v = DATA.fleet.find(x => normReg(x.reg) === normReg(decodeURIComponent(r))); if (v) $("#vsel").value = v.reg; }
+    showTab(t || "vehicle");
+  }
+  window.addEventListener("hashchange", () => { if (DATA && location.hash.indexOf("#vehicle/") === 0) route(); });
+  const normReg = s => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
 
   // ---------- lists ----------
   function fillLists() {
@@ -76,6 +86,8 @@
       `<optgroup label="${esc(s)}">` + DATA.fleet.filter(v => v.site === s).sort((a, b) => a.reg.localeCompare(b.reg))
         .map(v => `<option value="${esc(v.reg)}"${v.openDefects ? ' class="fault"' : ""}>${esc(v.reg)} – ${esc(v.make)}${v.active ? "" : " (inactive)"}${v.openDefects ? " ⚠ " + v.openDefects + " fault" + (v.openDefects > 1 ? "s" : "") : ""}</option>`).join("") + "</optgroup>").join("");
     sel.value = cur; shadeReg();
+    const vs = $("#vsel"), vcur = vs.value || store.get("vreg", "");
+    vs.innerHTML = sel.innerHTML; vs.value = vcur; vs.classList.toggle("fault", !!(vs.selectedOptions[0] && vs.selectedOptions[0].classList.contains("fault")));
     form.type.innerHTML = '<option value="">– choose –</option>' + DATA.types.map(t => `<option>${esc(t)}</option>`).join("");
     const parts = new Set((window.SERVICE_PARTS || []).map(p => p.en).concat(Object.keys(DATA.parts || {})));
     $("#partNames").innerHTML = [...parts].sort().map(p => `<option value="${esc(p)}">`).join("");
@@ -100,7 +112,7 @@
         <td><span class="pill p-${esc(v.status.split(" ")[0])}">${esc(v.label || v.status)}</span></td><td class="num">${fmt(v.latestKm)}</td>
         <td class="num">${fmt(v.nextKm)}</td><td class="num">${fmt(v.kmTo)}</td><td>${esc(v.nextDate)}</td><td>${esc(v.lastService)}</td>
         <td>${esc(v.lastCheck) || '<span class="muted">never</span>'}</td><td class="num">${v.openDefects || ""}</td></tr>`).join("") + "</tbody>";
-    $$("#fleetTable tbody tr").forEach(tr => tr.addEventListener("click", () => { form.reg.value = tr.dataset.reg; shadeReg(); vehicleChanged(); saveDraft(); showTab("work"); scrollTo(0, 0); }));
+    $$("#fleetTable tbody tr").forEach(tr => tr.addEventListener("click", () => { $("#vsel").value = tr.dataset.reg; showTab("vehicle"); scrollTo(0, 0); }));
   }
   $("#siteFilter").addEventListener("change", renderFleet);
   $("#onlyActive").addEventListener("change", renderFleet);
@@ -110,6 +122,56 @@
       (DATA.recent.length ? DATA.recent.map(r => `<tr><td>${esc(r.date)}</td><td><b>${esc(r.reg)}</b></td><td>${esc(r.type)}</td><td>${esc(r.workshop)}</td><td>${esc(r.work)}</td><td class="num">${fmt(r.total)}</td></tr>`).join("")
         : '<tr><td colspan="6" class="muted">Nothing recorded yet.</td></tr>') + "</tbody>";
   }
+
+  // ---------- vehicle summary ----------
+  const START_ITEM = "Vehicle starts & runs";
+  function renderVehicle() {
+    const vs = $("#vsel"), v = DATA && DATA.fleet.find(x => x.reg === vs.value), out = $("#vsum");
+    vs.classList.toggle("fault", !!(vs.selectedOptions[0] && vs.selectedOptions[0].classList.contains("fault")));
+    if (!DATA) return;
+    if (!v) { out.innerHTML = '<div class="card muted">Choose a vehicle to see its summary.</div>'; return; }
+    store.set("vreg", v.reg);
+    const c = v.check, ds = DATA.defects.filter(d => d.reg === v.reg)
+      .sort((a, b) => (b.item === START_ITEM) - (a.item === START_ITEM));
+    const startOpen = c && ds.find(d => d.item === START_ITEM && d.sid === c.sid); // the problem from the newest check
+    // 1. does it start?
+    let st;
+    if (!c) st = ["grey", "❔", "No driver check yet", "Starting is reported on the driver's vehicle check."];
+    else if (c.starts === "No" && startOpen) st = ["bad", "⛔", "WILL NOT START", esc(startOpen.problem.replace(/^Will not start – /, "")) + ` · reported ${esc(c.date)} by ${esc(c.by)}`];
+    else if (c.starts === "No") st = ["ok", "✓", "Reported not starting on " + c.date + " – marked fixed since", "Check it on the next driver check."];
+    else if (c.starts === "Yes" && c.running === "No" && startOpen) st = ["warn", "⚠", "STARTS – BUT NOT RUNNING WELL", esc(startOpen.problem.replace(/^Not running well – /, "")) + ` · reported ${esc(c.date)} by ${esc(c.by)}`];
+    else if (c.starts === "Yes") st = ["ok", "✓", "Starts" + (c.running === "No" ? " – running problem marked fixed" : " and runs well"), `Last driver check ${esc(c.date)} by ${esc(c.by)}`];
+    else st = ["grey", "❔", "Starting not recorded", `The last check (${esc(c.date)}) was sent before this question was added.`];
+    const exp = (v.expiries || []).map(e => `<span class="${e.days < 0 ? "bad" : e.days <= 30 ? "warn" : ""}">${esc(e.what)} ${esc(e.date)}${e.days < 0 ? " – EXPIRED" : e.days <= 30 ? " – " + e.days + " days" : ""}</span>`).join("");
+    const fact = (k, val) => val ? `<div><span>${k}</span><b>${val}</b></div>` : "";
+    out.innerHTML = `
+      <div class="card vhead">
+        <div class="vtitle"><h2>${esc(v.reg)}</h2><span>${esc(v.make)} · ${esc(v.site)}${v.active ? "" : " · inactive"}</span>
+          <span class="pill p-${esc(v.status.split(" ")[0])}">Service: ${esc(v.label || v.status)}</span></div>
+        <div class="facts">
+          ${fact("Latest km", v.latestKm ? fmt(v.latestKm) : "")}
+          ${fact("Next service", v.nextKm ? fmt(v.nextKm) + " km" + (v.kmTo != null ? ` <small>(${fmt(v.kmTo)} to go)</small>` : "") : "")}
+          ${fact("Service date limit", esc(v.nextDate))}
+          ${fact("Last service", esc(v.lastService))}
+          ${fact("Last driver check", c ? `${esc(c.date)}${c.days != null ? ` <small>(${c.days === 0 ? "today" : c.days + " day" + (c.days > 1 ? "s" : "") + " ago"})</small>` : ""}` : '<span class="muted">never</span>')}
+          ${fact("Last check result", c ? esc(c.result) : "")}
+        </div>
+        ${exp ? `<div class="exps">${exp}</div>` : ""}
+      </div>
+      <div class="startban s-${st[0]}"><span class="ico">${st[1]}</span><div><b>${esc(st[2])}</b><small>${st[3]}</small></div></div>
+      <div class="card">
+        <h2>Problems ${ds.length ? `<span class="count">${ds.length}</span>` : ""}</h2>
+        ${ds.length ? `<ol class="probs">${ds.map(d => `<li class="${d.item === START_ITEM ? "first" : ""}">
+            <div><b>${esc(d.item)}</b>: ${esc(d.problem)}${d.photo ? ` · <a href="${esc(d.photo)}" target="_blank" rel="noopener">📷 photo</a>` : ""}</div>
+            <small>${esc(d.date)} · ${esc(d.by)} · <span class="pill ${d.status === "In progress" ? "p-Due" : "p-OVERDUE"}">${esc(d.status)}</span></small></li>`).join("")}</ol>`
+          : '<p class="muted">No open problems on this vehicle.</p>'}
+      </div>
+      <div class="actions"><button type="button" class="btn" id="goWork">Record work on ${esc(v.reg)} →</button></div>`;
+    $("#goWork").addEventListener("click", () => {
+      form.reg.value = v.reg; shadeReg(); vehicleChanged(); saveDraft(); showTab("work"); scrollTo(0, 0);
+    });
+  }
+  $("#vsel").addEventListener("change", () => showTab("vehicle"));
 
   // ---------- vehicle info + its open defects ----------
   function vehicleChanged() {

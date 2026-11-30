@@ -13,7 +13,8 @@
   <img src="../icons/frota360-header.png" alt="Frota360" class="logo">
   <div class="brand"><strong>Fleet Controller</strong><span>Frota360 · LBH Vehicles</span></div>
   <nav id="tabs" class="hidden">
-    <button data-tab="work" class="on">Record work</button>
+    <button data-tab="vehicle" class="on">Vehicle summary</button>
+    <button data-tab="work">Record work</button>
     <button data-tab="fleet">Fleet status</button>
     <button data-tab="recent">Recent work</button>
   </nav>
@@ -30,6 +31,12 @@
   </section>
 
   <div id="loading" class="card narrow">Loading fleet…</div>
+
+  <!-- vehicle summary: starting first, then every open problem, then a link to record work -->
+  <section id="tab-vehicle" class="hidden">
+    <div class="card vpick"><label>Vehicle <select id="vsel"></select></label></div>
+    <div id="vsum"></div>
+  </section>
 
   <!-- record work -->
   <section id="tab-work" class="hidden">
@@ -103,7 +110,7 @@
       </div>
       <div id="summary" class="summary"></div>
       <div class="scroll"><table class="list" id="fleetTable"></table></div>
-      <p class="muted small">Click a vehicle to record work on it.</p>
+      <p class="muted small">Click a vehicle to open its summary.</p>
     </div>
   </section>
 
