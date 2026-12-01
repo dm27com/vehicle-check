@@ -1618,6 +1618,15 @@ function ledgerHtml_(ss, reg, year) {
     lines.push({ d: d, cat: "Workshop – " + (w["Type"] || "job"), what: [String(w["Work done"] || ""), String(w["Parts"] || "")].filter(String).join("\n"),
       sup: w["Workshop"], inv: w["Invoice no."], km: num_(w["Km"]), amt: num_(w["Total cost"]), detail: [["Parts", num_(w["Parts cost"])], ["Labour", num_(w["Labour cost"])], ["Other", num_(w["Other cost"])]] });
   });
+  // supervisor-app service reports that accounts haven't costed yet (once costed they are in the Work Log as SR-…)
+  const costedIds = {};
+  table_(ss, "Work Log").rows.forEach(function (w) { costedIds[String(w["Work ID"])] = 1; });
+  table_(ss, "Service Records").rows.forEach(function (s) {
+    if (normReg_(s["Matrícula"]) !== normReg_(reg) || costedIds["SR-" + s["Submission ID"]]) return;
+    const d = asDate_(s["Date"]); if (!d || d < from || d >= to) return;
+    const done = Object.keys(s).filter(function (k) { return s[k] === "✓"; }).map(function (k) { const pn = s[k + " – qty & part no."]; return k + (pn ? " (" + pn + ")" : ""); });
+    lines.push({ d: d, cat: "Service report (supervisor app)", what: done.join("\n") + (s["Remarks"] ? "\n" + s["Remarks"] : ""), sup: s["Workshop / mechanic"], km: num_(s["Km"]), amt: null });
+  });
   table_(ss, "Running Costs").rows.forEach(function (r) {
     if (normReg_(r["Matrícula"]) !== normReg_(reg)) return;
     const d = asDate_(r["Date"]); if (!d || d < from || d >= to) return;
