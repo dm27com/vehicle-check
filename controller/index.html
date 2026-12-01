@@ -11,12 +11,13 @@
 <body>
 <header class="top">
   <img src="../icons/frota360-header.png" alt="Frota360" class="logo">
-  <div class="brand"><strong>Fleet Controller</strong><span>Frota360 · LBH Vehicles</span></div>
+  <div class="brand"><strong>Fleet Controller</strong><span id="who">Frota360 · LBH Vehicles</span></div>
   <nav id="tabs" class="hidden">
     <button data-tab="vehicle" class="on">Vehicle summary</button>
     <button data-tab="work">Record work</button>
     <button data-tab="fleet">Fleet status</button>
     <button data-tab="recent">Recent work</button>
+    <button data-tab="reports">Reports</button>
   </nav>
   <button id="reload" class="ghost hidden" title="Reload data from the Sheet">⟳ Refresh</button>
 </header>
@@ -36,6 +37,25 @@
   <section id="tab-vehicle" class="hidden">
     <div class="card vpick"><label>Vehicle <select id="vsel"></select></label></div>
     <div id="vsum"></div>
+  </section>
+
+  <!-- printable reports: Tab 1–4 -->
+  <section id="tab-reports" class="hidden">
+    <div class="card rbar">
+      <label id="rgroupWrap">Group <select id="rgroup"></select></label>
+      <div class="seg" id="rtabs">
+        <button type="button" data-r="1" class="on">1 · Vehicles &amp; documents</button>
+        <button type="button" data-r="2">2 · Service status</button>
+        <button type="button" data-r="3">3 · Service record</button>
+        <button type="button" data-r="4">4 · Driver checklists</button>
+      </div>
+      <div class="ract"><button type="button" class="btn sec" id="rprint">🖨 Print</button><button type="button" class="btn sec" id="rpdf">⬇ PDF</button></div>
+    </div>
+    <div class="card hidden" id="r4pick">
+      <label>Vehicle <select id="r4veh"></select></label>
+      <div id="r4list" class="r4list"></div>
+    </div>
+    <div class="card rview"><div id="rmsg" class="muted">Choose a report.</div><iframe id="rframe" title="Report" class="hidden"></iframe></div>
   </section>
 
   <!-- record work -->

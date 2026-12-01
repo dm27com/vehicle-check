@@ -47,6 +47,8 @@
       DATA = j;
       $("#loading").classList.add("hidden"); $("#gate").classList.add("hidden");
       $("#tabs").classList.remove("hidden"); $("#reload").classList.remove("hidden");
+      const me = DATA.me || {};
+      $("#who").textContent = "Frota360 · " + (me.name ? me.name + " · " : "") + (me.all ? "all groups" : (me.groups || []).join(" + "));
       fillLists(); renderFleet(); renderRecent(); vehicleChanged();
       route();
     } catch (e) {
@@ -60,12 +62,13 @@
   $("#reload").addEventListener("click", () => load());
 
   // ---------- tabs ----------
-  const TABS = ["vehicle", "work", "fleet", "recent"];
+  const TABS = ["vehicle", "work", "fleet", "recent", "reports"];
   function showTab(t) {
     if (!TABS.includes(t)) t = "vehicle";
     $$("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === t));
     TABS.forEach(x => $("#tab-" + x).classList.toggle("hidden", x !== t));
     if (t === "vehicle") renderVehicle();
+    if (t === "reports") openReports();
     history.replaceState(null, "", "#" + t + (t === "vehicle" && $("#vsel").value ? "/" + normReg($("#vsel").value) : ""));
   }
   $$("#tabs button").forEach(b => b.addEventListener("click", () => showTab(b.dataset.tab)));
@@ -105,10 +108,11 @@
     const cmp = (x, y) => String(x || "").localeCompare(String(y || ""), "en", { sensitivity: "base", numeric: true });
     rows.sort((a, b) => cmp(a.site, b.site) || cmp(a.make, b.make) || cmp(a.reg, b.reg));
     const n = s => rows.filter(v => v.status === s).length;
-    $("#summary").innerHTML = [[rows.length, "vehicles"], [n("OVERDUE"), "service overdue"], [n("Due soon"), "service due soon"],
+    $("#summary").innerHTML = [[rows.length, "vehicles"], [rows.filter(v => v.operational === false).length, "not operational"], [n("OVERDUE"), "service overdue"], [n("Due soon"), "service due soon"],
       [rows.reduce((t, v) => t + v.openDefects, 0), "open defects"]].map(x => `<div><b>${x[0]}</b><span>${x[1]}</span></div>`).join("");
-    $("#fleetTable").innerHTML = `<thead><tr><th>Site</th><th>Matrícula</th><th>Make</th><th>Service</th><th class="num">Latest km</th><th class="num">Next service km</th><th class="num">Km to go</th><th>Date limit</th><th>Last service</th><th>Last check</th><th class="num">Open defects</th></tr></thead><tbody>` +
+    $("#fleetTable").innerHTML = `<thead><tr><th>Site</th><th>Matrícula</th><th>Make</th><th>Operational</th><th>Service</th><th class="num">Latest km</th><th class="num">Next service km</th><th class="num">Km to go</th><th>Date limit</th><th>Last service</th><th>Last check</th><th class="num">Open defects</th></tr></thead><tbody>` +
       rows.map((v, i) => `<tr data-reg="${esc(v.reg)}"${i && rows[i - 1].site !== v.site ? ' class="site-start"' : ""}><td>${esc(v.site)}</td><td><b>${esc(v.reg)}</b></td><td>${esc(v.make)}</td>
+        <td>${v.operational === false ? '<span class="pill p-OVERDUE" title="' + esc(v.opWhy) + '">NO</span>' : '<span class="muted">Yes</span>'}</td>
         <td><span class="pill p-${esc(v.status.split(" ")[0])}">${esc(v.label || v.status)}</span></td><td class="num">${fmt(v.latestKm)}</td>
         <td class="num">${fmt(v.nextKm)}</td><td class="num">${fmt(v.kmTo)}</td><td>${esc(v.nextDate)}</td><td>${esc(v.lastService)}</td>
         <td>${esc(v.lastCheck) || '<span class="muted">never</span>'}</td><td class="num">${v.openDefects || ""}</td></tr>`).join("") + "</tbody>";
@@ -157,6 +161,14 @@
         </div>
         ${exp ? `<div class="exps">${exp}</div>` : ""}
       </div>
+      <div class="opline ${v.operational === false ? "op-no" : "op-yes"}">
+        <b>${v.operational === false ? "⛔ NOT OPERATIONAL" : "✓ Operational"}</b>
+        <span>${esc(v.opWhy || (v.opSource === "auto" ? "automatic – from the driver checks" : ""))}</span>
+        <span class="opbtns">
+          ${v.operational === false ? '<button type="button" class="btn sec sm" data-op="operational">Mark operational</button>' : '<button type="button" class="btn sec sm" data-op="not">Mark not operational</button>'}
+          ${v.opSource === "controller" ? '<button type="button" class="btn sec sm" data-op="auto">Back to automatic</button>' : ""}
+        </span>
+      </div>
       <div class="startban s-${st[0]}"><span class="ico">${st[1]}</span><div><b>${esc(st[2])}</b><small>${st[3]}</small></div></div>
       <div class="card">
         <h2>Problems ${ds.length ? `<span class="count">${ds.length}</span>` : ""}</h2>
@@ -165,7 +177,13 @@
             <small>${esc(d.date)} · ${esc(d.by)} · <span class="pill ${d.status === "In progress" ? "p-Due" : "p-OVERDUE"}">${esc(d.status)}</span></small></li>`).join("")}</ol>`
           : '<p class="muted">No open problems on this vehicle.</p>'}
       </div>
-      <div class="actions"><button type="button" class="btn sec" id="goFeed">← Latest checks</button><button type="button" class="btn" id="goWork">Record work on ${esc(v.reg)} →</button></div>`;
+      <div class="actions"><button type="button" class="btn sec" id="goFeed">← Latest checks</button>
+        <button type="button" class="btn sec" id="goChecks">📋 Driver checklists</button>
+        <button type="button" class="btn sec" id="goCosts">💰 Cost list ${new Date().getFullYear()}</button>
+        <button type="button" class="btn" id="goWork">Record work on ${esc(v.reg)} →</button></div>`;
+    $("#goChecks").addEventListener("click", () => { REP.tab = 4; REP.veh = v.reg; showTab("reports"); });
+    $("#goCosts").addEventListener("click", () => openPrintable({ action: "ledger", reg: v.reg, year: new Date().getFullYear() }, true));
+    $$("[data-op]", out).forEach(b => b.addEventListener("click", () => setOp(v, b.dataset.op)));
     $("#goFeed").addEventListener("click", () => { $("#vsel").value = ""; showTab("vehicle"); scrollTo(0, 0); });
     $("#goWork").addEventListener("click", () => {
       form.reg.value = v.reg; shadeReg(); vehicleChanged(); saveDraft(); showTab("work"); scrollTo(0, 0);
@@ -189,6 +207,77 @@
         </div>`).join("")}</div>` : '<p class="muted">No checks received yet.</p>'}</div>`;
     $$("#vsum .chk").forEach(el => el.addEventListener("click", () => { $("#vsel").value = el.dataset.reg; showTab("vehicle"); scrollTo(0, 0); }));
   }
+
+  // ---------- operational status ----------
+  async function setOp(v, set) {
+    let note = "";
+    if (set === "not") { note = prompt("Why is " + v.reg + " not operational? (e.g. in workshop, accident, waiting for parts)", ""); if (note === null) return; }
+    if (set === "operational" && !confirm("Mark " + v.reg + " as operational again?")) return;
+    try {
+      const res = await fetch(CFG.ENDPOINT, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, redirect: "follow",
+        body: JSON.stringify({ key: CFG.APP_KEY, kind: "opstatus", ckey: store.get("ckey", ""), reg: v.reg, set, note, by: (DATA.me || {}).name || "" }) });
+      const j = await res.json(); if (!j.ok) throw new Error(j.error);
+      const keep = v.reg; await load(); $("#vsel").value = keep; showTab("vehicle");
+    } catch (e) { alert("Could not save: " + e.message); }
+  }
+
+  // ---------- printable reports (Tab 1–4, cost lists) ----------
+  const REP = { tab: 1, group: "", veh: "", html: "", q: null };
+  function openReports() {
+    const me = DATA.me || {}, gs = me.groups || [];
+    const sel = $("#rgroup");
+    if (!sel.options.length) {
+      sel.innerHTML = (me.all ? '<option value="All groups">All groups</option>' : "") + gs.map(g => `<option>${esc(g)}</option>`).join("");
+      sel.value = store.get("rgroup", sel.options[0] ? sel.options[0].value : "");
+      if (!sel.value && sel.options[0]) sel.value = sel.options[0].value;
+    }
+    $("#rgroupWrap").classList.toggle("hidden", sel.options.length < 2);
+    $$("#rtabs button").forEach(b => b.classList.toggle("on", +b.dataset.r === REP.tab));
+    $("#r4pick").classList.toggle("hidden", REP.tab !== 4);
+    if (REP.tab === 4) return openChecks();
+    openPrintable({ action: "report", tab: REP.tab, group: sel.value });
+  }
+  $$("#rtabs button").forEach(b => b.addEventListener("click", () => { REP.tab = +b.dataset.r; openReports(); }));
+  $("#rgroup").addEventListener("change", () => { store.set("rgroup", $("#rgroup").value); openReports(); });
+  function q(params) { return CFG.ENDPOINT + "?" + Object.entries(Object.assign({ ckey: store.get("ckey", "") }, params)).map(([k, x]) => k + "=" + encodeURIComponent(x)).join("&"); }
+  async function openPrintable(params, popup) {
+    if (popup) { showTab("reports"); $$("#rtabs button").forEach(b => b.classList.remove("on")); $("#r4pick").classList.add("hidden"); }
+    REP.q = params; $("#rmsg").textContent = "Building the page…"; $("#rmsg").classList.remove("hidden"); $("#rframe").classList.add("hidden");
+    try {
+      const j = await (await fetch(q(params), { redirect: "follow" })).json();
+      if (!j.ok) throw new Error(j.error);
+      REP.html = j.html; const f = $("#rframe"); f.srcdoc = j.html; f.classList.remove("hidden"); $("#rmsg").classList.add("hidden");
+      f.onload = () => { try { f.style.height = (f.contentDocument.documentElement.scrollHeight + 30) + "px"; } catch (e) {} };
+    } catch (e) { $("#rmsg").innerHTML = '<span class="err">Could not build the page: ' + esc(e.message) + "</span>"; }
+  }
+  async function openChecks() {
+    const vs = $("#r4veh");
+    if (!vs.options.length) vs.innerHTML = DATA.fleet.map(v => `<option value="${esc(v.reg)}">${esc(v.reg)} – ${esc(v.make)} (${esc(v.site)})</option>`).join("");
+    if (REP.veh) vs.value = REP.veh; REP.veh = vs.value;
+    const box = $("#r4list"); box.innerHTML = '<span class="muted">Loading checks…</span>';
+    $("#rframe").classList.add("hidden"); $("#rmsg").textContent = "Choose a check to see it as an A4 page."; $("#rmsg").classList.remove("hidden");
+    try {
+      const j = await (await fetch(q({ action: "vchecks", reg: vs.value }), { redirect: "follow" })).json();
+      if (!j.ok) throw new Error(j.error);
+      box.innerHTML = j.checks.length ? j.checks.map(c => `<button type="button" class="r4c ${c.starts === "No" || c.problems ? "bad" : "ok"}" data-id="${esc(c.id)}">
+          <b>${esc(c.date)}</b> ${esc(c.type || "")} · ${esc(c.by || "")} · ${c.starts === "No" ? "⛔ won't start" : c.problems ? "⚠ " + c.problems + " problem" + (c.problems > 1 ? "s" : "") : "✓ All OK"}</button>`).join("")
+        : '<span class="muted">No driver checks for this vehicle yet.</span>';
+      $$("#r4list .r4c").forEach(b => b.addEventListener("click", () => { $$("#r4list .r4c").forEach(x => x.classList.remove("on")); b.classList.add("on"); openPrintable({ action: "checksheet", id: b.dataset.id }); }));
+      const first = $("#r4list .r4c"); if (first) first.click();
+    } catch (e) { box.innerHTML = '<span class="err">' + esc(e.message) + "</span>"; }
+  }
+  $("#r4veh").addEventListener("change", () => { REP.veh = $("#r4veh").value; openChecks(); });
+  $("#rprint").addEventListener("click", () => { const f = $("#rframe"); if (!f.classList.contains("hidden")) f.contentWindow.print(); });
+  $("#rpdf").addEventListener("click", async () => {
+    if (!REP.q) return; const b = $("#rpdf"); b.disabled = true; b.textContent = "Making PDF…";
+    try {
+      const j = await (await fetch(q(Object.assign({}, REP.q, { format: "pdf" })), { redirect: "follow" })).json();
+      if (!j.ok) throw new Error(j.error);
+      const bytes = Uint8Array.from(atob(j.pdf), ch => ch.charCodeAt(0)), a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" })); a.download = j.name; a.click();
+    } catch (e) { alert("Could not make the PDF: " + e.message); }
+    b.disabled = false; b.textContent = "⬇ PDF";
+  });
 
   // ---------- vehicle info + its open defects ----------
   function vehicleChanged() {

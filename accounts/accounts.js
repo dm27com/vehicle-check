@@ -212,6 +212,18 @@
   }
   $("#vehBack").onclick = () => { state.vehicle = null; renderVehicles(); };
   $("#vehExport").onclick = () => exportReport("veh:" + state.vehicle);
+  // the vehicle's full cost list for the year as an A4 page – opens in a new window ready to print
+  $("#vehPrint").onclick = async () => {
+    const yr = prompt("Cost list for which year?", String(new Date().getFullYear())); if (!yr) return;
+    const w = window.open("", "_blank"); if (w) w.document.write("<p style='font-family:Arial'>Building the cost list…</p>");
+    try {
+      const url = CFG.ENDPOINT + "?action=ledger&akey=" + encodeURIComponent(store.get("akey", "")) + "&reg=" + encodeURIComponent(state.vehicle) + "&year=" + encodeURIComponent(yr);
+      const j = await (await fetch(url, { redirect: "follow" })).json();
+      if (!j.ok) throw new Error(j.error);
+      if (!w) return alert("Allow pop-ups for this page to open the printable list.");
+      w.document.open(); w.document.write(j.html.replace("</body>", '<script>setTimeout(function(){print()},400)<\/script></body>')); w.document.close();
+    } catch (e) { if (w) w.close(); alert("Could not build the cost list: " + e.message); }
+  };
   $("#vehAddRun").onclick = () => { newRunning(); $("#runForm").reg.value = state.vehicle; showTab("running"); };
 
   // ---------- job costs dialog ----------

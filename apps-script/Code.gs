@@ -32,8 +32,12 @@ function doGet(e) {
   const p = (e && e.parameter) || {};
   if (p.action === "fleet") {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
-    if (!controllerOk_(ss, p.ckey)) return json_({ ok: false, error: "bad controller key" });
-    try { return json_(controllerData_(ss)); } catch (err) { return json_({ ok: false, error: String(err) }); }
+    const login = loginFor_(ss, p.ckey);
+    if (!login) return json_({ ok: false, error: "bad controller key" });
+    try { return json_(controllerData_(ss, login)); } catch (err) { return json_({ ok: false, error: String(err) }); }
+  }
+  if (["report", "checksheet", "vchecks", "ledger"].indexOf(p.action) >= 0) {
+    try { return json_(printables_(SpreadsheetApp.getActiveSpreadsheet(), p)); } catch (err) { return json_({ ok: false, error: String(err) }); }
   }
   if (p.action === "accounts") {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -50,10 +54,22 @@ function doPost(e) {
   if (body.key !== APP_KEY) return json_({ ok: false, error: "bad key" });
   if (body.kind === "work") {   // controller page: work done, parts, costs
     const ss = SpreadsheetApp.getActiveSpreadsheet();
-    if (!controllerOk_(ss, body.ckey)) return json_({ ok: false, error: "bad controller key" });
+    const login = loginFor_(ss, body.ckey);
+    if (!login) return json_({ ok: false, error: "bad controller key" });
     if (!body.id || !body.row || !body.row["Matrícula"]) return json_({ ok: false, error: "bad payload" });
+    if (!login.all) {
+      const fv = fleetState_(ss).byReg[normReg_(body.row["Matrícula"])];
+      if (!fv || !canSee_(login, fv.site)) return json_({ ok: false, error: "This vehicle is not in your group" });
+    }
     const lk = LockService.getScriptLock(); lk.waitLock(30000);
     try { return json_(saveWork_(ss, body)); } catch (err) { return json_({ ok: false, error: String(err) }); } finally { lk.releaseLock(); }
+  }
+  if (body.kind === "opstatus") {   // controller page: operational / not operational / automatic
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const login = loginFor_(ss, body.ckey);
+    if (!login) return json_({ ok: false, error: "bad controller key" });
+    const lk = LockService.getScriptLock(); lk.waitLock(30000);
+    try { return json_(saveOpStatus_(ss, body, login)); } catch (err) { return json_({ ok: false, error: String(err) }); } finally { lk.releaseLock(); }
   }
   if (body.kind === "jobcost" || body.kind === "running") {   // accounts page
     const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -326,6 +342,7 @@ function onOpen() {
     .addItem("Send weekly reports now", "sendWeeklyReports")
     .addItem("Start weekly reports (Mondays) + daily refresh", "startWeeklyReports")
     .addItem("Stop weekly reports", "stopWeeklyReports")
+    .addItem("Send the group PDFs (Tab 1 + 2) now", "sendGroupReports")
     .addSeparator()
     .addItem("Run setup again", "setup")
     .addToUi();
@@ -888,6 +905,7 @@ function sendWeeklyReports() {
     MailApp.sendEmail(to, subj, "This email needs HTML to display. Open the live sheet: " + ss.getUrl(), opts);
     sent.push((test ? "TEST " : "") + s["Name"] + " → " + to);
   });
+  try { sendGroupReports().forEach(function (x) { sent.push("Group PDF: " + x); }); } catch (err) { sent.push("Group PDFs failed: " + err); }
   Logger.log(sent.join("\n"));
   try { SpreadsheetApp.getUi().alert("Weekly reports sent" + (test ? " in TEST MODE (all to " + testTo + ")" : "") + ":\n\n" + sent.join("\n")); } catch (e) {}
   return sent;
@@ -913,13 +931,17 @@ function stopWeeklyReports() {
 
 // ---------------------------------------------------------------- controller endpoints
 /** GET ?action=fleet&ckey=… – data for the controller page. */
-function controllerData_(ss) {
-  const state = fleetState_(ss);
+function controllerData_(ss, login) {
+  const state = enrichState_(ss, fleetState_(ss));
+  login = login || { name: "", all: true, groups: [], sites: [] };
+  const allList = state.list;
+  state.list = allList.filter(function (v) { return canSee_(login, v.site); });
   const fleet = state.list.map(function (v) {
     return { reg: v.reg, make: v.make, site: v.site, active: v.active, interval: v.interval, latestKm: v.latestKm || null,
       nextKm: v.nextKm || null, kmTo: v.kmTo, nextDate: v.nextDate ? fmtDate_(v.nextDate) : "", status: v.status, label: v.label,
       lastCheck: v.lastCheck ? fmtDate_(v.lastCheck) : "", lastService: v.lastSvcDate ? fmtDate_(v.lastSvcDate) : "",
-      openDefects: v.defects.length, check: lastCheckInfo_(v),
+      openDefects: v.defects.length, check: lastCheckInfo_(v), operational: v.operational, opWhy: v.opWhy, opSource: v.opSource,
+      discs: v.discs, ext: v.extExp ? fmtDate_(v.extExp) : "", latestKmDate: v.latestKmDate ? fmtDate_(v.latestKmDate) : "",
       expiries: ["Inspection expires", "Imposto expires", "Insurance expires"].map(function (k) {
         return v.exp[k] ? { what: k.replace(" expires", ""), date: fmtDate_(v.exp[k].date), days: daysBetween_(new Date(), v.exp[k].date) } : null;
       }).filter(Boolean) };
@@ -943,13 +965,14 @@ function controllerData_(ss) {
   const wl = table_(ss, "Work Log").rows, pu = table_(ss, "Parts Used").rows;
   const workshops = {}; wl.forEach(function (w) { if (w["Workshop"]) workshops[w["Workshop"]] = 1; });
   const parts = {}; pu.forEach(function (p) { if (p["Part"]) parts[p["Part"]] = { partNo: p["Part no."], unit: p["Unit cost"] }; });
-  const recent = wl.slice(-25).reverse().map(function (w) {
+  const seen = {}; state.list.forEach(function (v) { seen[normReg_(v.reg)] = 1; });
+  const recent = wl.filter(function (w) { return login.all || seen[normReg_(w["Matrícula"])]; }).slice(-25).reverse().map(function (w) {
     return { date: fmtDate_(asDate_(w["Date"])), reg: w["Matrícula"], type: w["Type"], workshop: w["Workshop"], total: num_(w["Total cost"]), work: String(w["Work done"] || "").split("\n")[0] };
   });
   // the newest driver checks, latest received first, for the front of the vehicle page
   const tz = ss.getSpreadsheetTimeZone(), siteOf = {};
   state.list.forEach(function (v) { siteOf[normReg_(v.reg)] = v; });
-  const checks = table_(ss, "Checklists").rows.map(function (c) {
+  const checks = table_(ss, "Checklists").rows.filter(function (c) { return login.all || seen[normReg_(c["Matrícula"])]; }).map(function (c) {
     const rec = c["Received"] instanceof Date ? c["Received"] : asDate_(c["Date"]), v = siteOf[normReg_(c["Matrícula"])];
     return { t: rec ? rec.getTime() : 0, received: rec ? Utilities.formatDate(rec, tz, "dd MMM yyyy HH:mm") : "", date: fmtDate_(asDate_(c["Date"])),
       reg: v ? v.reg : prettyReg_(c["Matrícula"]), make: v ? v.make : c["Vehicle"], site: v ? v.site : c["Department"], km: num_(c["Km"]),
@@ -958,7 +981,8 @@ function controllerData_(ss) {
       warnings: String(c["Warnings"] || ""), edits: num_(c["Edits"]) || 0 };
   }).sort(function (a, b) { return b.t - a.t; }).slice(0, 40);
   return { ok: true, fleet: fleet, defects: defects, workshops: Object.keys(workshops).sort(), parts: parts, recent: recent,
-    checks: checks, types: WORK_TYPES, currency: state.set["Currency"] };
+    checks: checks, types: WORK_TYPES, currency: state.set["Currency"],
+    me: { name: login.name, all: login.all, groups: login.groups } };
 }
 
 /** The newest driver check on a vehicle, for the controller's vehicle page (starting first). */
@@ -1309,4 +1333,409 @@ function notifyController_(ss, body, row, isEdit, folder, byRef) {
     '<p style="margin-top:18px">' + links.join(" · ") + "</p>" +
     '<p style="color:#5d6b7a;font-size:12px;margin-top:20px">Automatic email from Frota360. To change who gets these, edit "' + CONTROLLER_EMAIL_SETTING + '" on the Settings tab.</p></div>';
   MailApp.sendEmail(to, subj, "This email needs HTML to display. Open the sheet: " + ss.getUrl(), { htmlBody: html, name: "Frota360" });
+}
+
+// =====================================================================================
+//  GROUPS, LOGINS, OPERATIONAL STATUS, PRINTABLE REPORTS (Tabs 1–4), COST LISTS, MONDAY PDF
+// =====================================================================================
+const GROUP_HEADERS = ["Group", "Sites", "Monday email to", "Notes"];
+const LOGIN_HEADERS = ["Name", "Key", "Sees", "Active", "Notes"];
+const VSTATUS_HEADERS = ["Changed on", "Matrícula", "Set to", "By", "Note"];
+const HISTORY_HEADERS = ["Matrícula", "Make", "Site", "Service no.", "Scheduled km", "Actual km", "Date", "Date note", "Source"];
+const START_ITEM_ = "Vehicle starts & runs";
+const DISC_COLS_ = [["Insurance", "Insurance disc on windscreen", "Insurance expires"],
+  ["Inspection", "Inspection disc on windscreen", "Inspection expires"],
+  ["Imposto", "Imposto disc on windscreen", "Imposto expires"]];
+const ALL_GROUPS_ = "All groups";
+
+function newKey_() { return Utilities.getUuid().replace(/-/g, "").slice(0, 10); }
+
+/** Creates the Groups and Logins tabs the first time they are needed. */
+function ensureGroups_(ss) {
+  if (!ss.getSheetByName("Groups")) {
+    const g = newSheet_(ss, "Groups", GROUP_HEADERS, "#0b3d5c");
+    g.getRange(2, 1, 5, 4).setValues([
+      ["Maputo", "Maputo", "", "Sites = the Site names on the Fleet tab, separated by commas"],
+      ["Beira", "Beira", "", ""],
+      ["Nacala & Pemba", "Nacala, Pemba", "", ""],
+      ["SB2 – UPS", "SB2 Maputo", "", ""],
+      ["LBH Xpress", "", "", "Add the Site name(s) here once the Xpress vehicles are on the Fleet tab"]]);
+    [160, 200, 380, 420].forEach(function (w, i) { g.setColumnWidth(i + 1, w); });
+    g.getRange(1, 3).setNote("Who gets the Monday PDF (Tab 1 + Tab 2) for this group. Several addresses allowed, separated by commas.");
+  }
+  if (!ss.getSheetByName("Logins")) {
+    const l = newSheet_(ss, "Logins", LOGIN_HEADERS, "#0b3d5c");
+    const master = String(settings_(ss)["Controller key"] || newKey_());
+    l.getRange(2, 1, 9, 5).setValues([
+      ["Rod Morgan", master, ALL_GROUPS_, "Yes", "Same key as Settings ▸ Controller key, so existing PCs keep working"],
+      ["Accounts", newKey_(), ALL_GROUPS_, "Yes", ""],
+      ["Athol", newKey_(), ALL_GROUPS_, "Yes", ""],
+      ["Jacques (CFO)", newKey_(), ALL_GROUPS_, "Yes", ""],
+      ["Area managers", newKey_(), ALL_GROUPS_, "Yes", "Copy this row once per manager to give each their own key"],
+      ["Maputo team", newKey_(), "Maputo", "Yes", ""],
+      ["Beira team", newKey_(), "Beira", "Yes", ""],
+      ["Nacala & Pemba team", newKey_(), "Nacala & Pemba", "Yes", ""],
+      ["SB2 – UPS team", newKey_(), "SB2 – UPS", "Yes", ""]]);
+    l.getRange(2, 4, 300, 1).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(["Yes", "No"], true).build());
+    [180, 120, 220, 70, 460].forEach(function (w, i) { l.setColumnWidth(i + 1, w); });
+    l.getRange(1, 3).setNote('"All groups", or one or more group names from the Groups tab separated by commas.');
+    l.getRange(1, 2).setNote("Typed once into the controller page. Change a key to lock that person out; set Active to No to switch them off.");
+  }
+}
+
+function groups_(ss) {
+  return table_(ss, "Groups").rows.filter(function (g) { return String(g["Group"] || "").trim(); }).map(function (g) {
+    return { name: String(g["Group"]).trim(),
+      sites: String(g["Sites"] || "").split(",").map(function (s) { return s.trim().toLowerCase(); }).filter(String),
+      to: String(g["Monday email to"] || "").split(/[,;\s]+/).filter(function (x) { return /@/.test(x); }) };
+  });
+}
+
+/** Who is this key? → { name, all, groups:[names], sites:[lower-case site names] } or null. */
+function loginFor_(ss, key) {
+  key = String(key || "").trim(); if (!key) return null;
+  ensureGroups_(ss);
+  const set = settings_(ss), gs = groups_(ss);
+  const allGroups = { name: "", all: true, groups: gs.map(function (g) { return g.name; }), sites: [] };
+  const hit = table_(ss, "Logins").rows.filter(function (r) { return String(r["Key"]).trim() === key && String(r["Active"]).toLowerCase() !== "no"; })[0];
+  if (hit) {
+    const sees = String(hit["Sees"] || "").trim();
+    if (!sees || /^all/i.test(sees)) return Object.assign(allGroups, { name: String(hit["Name"]) });
+    const names = sees.split(",").map(function (s) { return s.trim().toLowerCase(); });
+    const mine = gs.filter(function (g) { return names.indexOf(g.name.toLowerCase()) >= 0; });
+    return { name: String(hit["Name"]), all: false, groups: mine.map(function (g) { return g.name; }),
+      sites: [].concat.apply([], mine.map(function (g) { return g.sites; })) };
+  }
+  if (String(set["Controller key"] || "") === key) return Object.assign(allGroups, { name: "Fleet controller" });
+  if (String(set["Accounts key"] || "") === key) return Object.assign(allGroups, { name: "Accounts" });
+  return null;
+}
+function canSee_(login, site) { return !!login && (login.all || login.sites.indexOf(String(site || "").trim().toLowerCase()) >= 0); }
+function groupSites_(ss, groupName) {
+  const g = groups_(ss).filter(function (x) { return x.name === groupName; })[0];
+  return g ? g.sites : null;
+}
+
+/** Extra per-vehicle facts used by the reports: operational, discs, extinguisher, full service list. */
+function enrichState_(ss, state) {
+  const byReg = state.byReg, veh = function (r) { return byReg[normReg_(r)]; };
+  // newest driver check (full row) per vehicle
+  table_(ss, "Checklists").rows.forEach(function (c) {
+    const v = veh(c["Matrícula"]); if (!v) return;
+    const d = asDate_(c["Date"]) || asDate_(c["Received"]), rec = c["Received"] instanceof Date ? c["Received"] : d;
+    if (!v.full || (d || 0) > (v.full._d || 0) || ((d || 0) - (v.full._d || 0) === 0 && (rec || 0) >= (v.full._rec || 0))) {
+      v.full = Object.assign({ _d: d, _rec: rec }, c);
+    }
+    const ex = asDate_(c["Fire extinguisher expiry"]);
+    if (ex && (!v.extFrom || d >= v.extFrom)) { v.extExp = ex; v.extFrom = d; }
+  });
+  // controller overrides of operational status (newest per vehicle wins)
+  table_(ss, "Vehicle Status").rows.forEach(function (s) {
+    const v = veh(s["Matrícula"]); if (!v) return;
+    const at = s["Changed on"] instanceof Date ? s["Changed on"] : asDate_(s["Changed on"]);
+    if (!v.override || (at || 0) >= (v.override.at || 0)) v.override = { to: String(s["Set to"] || ""), at: at, by: s["By"], note: s["Note"] };
+  });
+  // imported service history (Rod's Service Schedule workbook)
+  table_(ss, "Service History").rows.forEach(function (h) {
+    const v = veh(h["Matrícula"]); if (!v) return;
+    (v.hist = v.hist || []).push({ no: num_(h["Service no."]), sched: num_(h["Scheduled km"]), km: num_(h["Actual km"]),
+      date: asDate_(h["Date"]), note: String(h["Date note"] || ""), src: "Service schedule" });
+  });
+  const svcRec = table_(ss, "Service Records").rows;
+  Object.keys(byReg).forEach(function (k) {
+    const v = byReg[k], lc = v.full;
+    // operational
+    const startOpen = lc && String(lc["Vehicle starts"]) === "No" &&
+      v.defects.some(function (d) { return d["Item"] === START_ITEM_ && String(d["Submission ID"]) === String(lc["Submission ID"]); });
+    const o = v.override, t = function (d) { return d ? fmtDate_(d) : ""; };
+    if (o && /^not/i.test(o.to)) { v.operational = false; v.opWhy = "Set by " + (o.by || "controller") + " " + t(o.at) + (o.note ? " – " + o.note : ""); v.opSource = "controller"; }
+    else if (o && /^operational/i.test(o.to) && (!lc || (o.at || 0) >= (lc._rec || 0))) { v.operational = true; v.opWhy = "Set by " + (o.by || "controller") + " " + t(o.at) + (o.note ? " – " + o.note : ""); v.opSource = "controller"; }
+    else if (startOpen) { v.operational = false; v.opWhy = "Won't start – driver check " + t(lc._d); v.opSource = "auto"; }
+    else { v.operational = true; v.opWhy = ""; v.opSource = "auto"; }
+    // windscreen discs from the newest check that answered them
+    v.discs = {};
+    DISC_COLS_.forEach(function (dc) { v.discs[dc[0]] = lc ? String(lc[dc[1]] || "") : ""; });
+    // every service we know about, oldest first
+    const list = [];
+    (v.hist || []).forEach(function (h) { list.push({ km: h.km, date: h.date, sched: h.sched, src: h.src, note: h.note }); });
+    svcRec.forEach(function (s) { if (normReg_(s["Matrícula"]) === k) list.push({ km: num_(s["Km"]), date: asDate_(s["Date"]), src: "Supervisor app" }); });
+    v.work.forEach(function (w) { if (/service/i.test(w.type)) list.push({ km: w.km, date: w.date, src: /import/i.test(String(w.row["Entered by"])) ? "Service report" : "Controller" }); });
+    const merged = [];
+    list.filter(function (s) { return s.km || s.date; }).forEach(function (s) {
+      const same = merged.filter(function (m) {
+        return (s.km && m.km && Math.abs(s.km - m.km) <= 300) || (!s.km || !m.km) && s.date && m.date && Math.abs(daysBetween_(s.date, m.date)) <= 3;
+      })[0];
+      if (same) { if (!same.date && s.date) same.date = s.date; if (s.src !== "Service schedule" && s.date) same.date = s.date; if (!same.km && s.km) same.km = s.km; if (!same.sched && s.sched) same.sched = s.sched; if (s.note && !same.note) same.note = s.note; }
+      else merged.push(Object.assign({}, s));
+    });
+    merged.sort(function (a, b) { return (a.km || 0) - (b.km || 0) || (a.date || 0) - (b.date || 0); });
+    merged.forEach(function (s, i) {
+      const p = merged[i - 1];
+      if (!s.sched && p && p.km && v.interval) s.sched = p.km + v.interval;
+      s.kmDiff = s.sched && s.km ? s.km - s.sched : null;
+      s.driven = p && p.km && s.km ? s.km - p.km : null;
+      s.due = p && p.date && v.months ? addMonths_(p.date, v.months) : null;
+      s.dayDiff = s.due && s.date ? daysBetween_(s.due, s.date) : null;
+    });
+    v.svcList = merged;
+  });
+  return state;
+}
+
+// ---------------------------------------------------------------- printable pages
+function pageCss_(landscape) {
+  return "<style>@page{size:A4 " + (landscape ? "landscape" : "portrait") + ";margin:8mm}" +
+    "*{box-sizing:border-box}body{font-family:Arial,Helvetica,sans-serif;color:#1b2430;margin:0;font-size:8.6pt}" +
+    ".hd{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2.5px solid #0b2a40;padding-bottom:4px;margin-bottom:6px}" +
+    ".hd h1{font-size:13.5pt;margin:0;color:#0b2a40}.hd .s{font-size:8.5pt;color:#5d6b7a}.hd .r{text-align:right;font-size:8pt;color:#5d6b7a}" +
+    "table{border-collapse:collapse;width:100%}th{background:#0b2a40;color:#fff;font-size:7.8pt;text-align:left;padding:3px 4px;vertical-align:bottom}" +
+    "td{border-bottom:1px solid #d9dee4;padding:2.5px 4px;vertical-align:top}tr:nth-child(even) td{background:#f6f8fa}" +
+    ".n{text-align:right;white-space:nowrap}.c{text-align:center}.b{font-weight:bold}.sm{font-size:7pt;color:#5d6b7a}" +
+    ".bad{background:#fdeaea!important;color:#b71c1c;font-weight:bold}.warn{background:#fff4df!important;color:#8a5200;font-weight:bold}" +
+    ".ok{color:#1e7e45;font-weight:bold}.no{color:#b71c1c;font-weight:bold}.grey{color:#8a96a3}" +
+    ".key{margin-top:6px;font-size:7pt;color:#5d6b7a}.brk{page-break-before:always}" +
+    ".svc{font-size:6.8pt;line-height:1.2;white-space:nowrap;padding:2px 3px}.svc .k{font-weight:bold;font-size:7.2pt}.svc .sm{font-size:6.4pt}" +
+    "h2{font-size:10pt;color:#0b2a40;margin:10px 0 4px;border-bottom:1px solid #0b2a40}" +
+    ".prob{color:#b71c1c;font-weight:bold}.grid2{display:flex;gap:10px}.grid2>div{flex:1}" +
+    "</style>";
+}
+function pageHead_(title, sub, ss) {
+  return '<div class="hd"><div><h1>' + esc_(title) + '</h1><div class="s">' + esc_(sub) + "</div></div>" +
+    '<div class="r"><b>Frota360</b> · LBH<br>Printed ' + Utilities.formatDate(new Date(), ss.getSpreadsheetTimeZone(), "dd MMM yyyy HH:mm") + "</div></div>";
+}
+function d2_(d) { return d ? Utilities.formatDate(d, SpreadsheetApp.getActive().getSpreadsheetTimeZone(), "dd/MM/yy") : ""; }
+function vehiclesFor_(state, sites) {
+  const order = function (a, b) { return String(a.site).localeCompare(String(b.site)) || String(a.make).localeCompare(String(b.make)) || String(a.reg).localeCompare(String(b.reg)); };
+  return state.list.filter(function (v) { return v.active && (!sites || sites.indexOf(String(v.site).toLowerCase()) >= 0); }).sort(order);
+}
+function opCell_(v) { return v.operational ? '<td class="ok c">Yes</td>' : '<td class="bad c" title="' + esc_(v.opWhy) + '">NO</td>'; }
+function kmCell_(v) { return '<td class="n">' + (v.latestKm ? fmtNum_(v.latestKm) : "") + (v.latestKmDate ? '<div class="sm">' + d2_(v.latestKmDate) + "</div>" : "") + "</td>"; }
+
+/** Tab 1 – documents & expiries. */
+function tab1Html_(ss, state, sites, title) {
+  const warn = Number(state.set["Expiry warning (days)"]) || 30, today = state.today, vs = vehiclesFor_(state, sites);
+  const exp = function (date, disc) {
+    let cls = "", txt = date ? d2_(date) : '<span class="grey">–</span>';
+    if (date) { const left = daysBetween_(today, date); if (left < 0) { cls = "bad"; txt += "<div>EXPIRED</div>"; } else if (left <= warn) { cls = "warn"; txt += "<div>" + left + " days</div>"; } }
+    if (disc === "X") { cls = "bad"; txt += "<div>NO DISC</div>"; }
+    return '<td class="c ' + cls + '">' + txt + "</td>";
+  };
+  let rows = vs.map(function (v, i) {
+    const flags = [];
+    if (!v.operational) flags.push(v.opWhy);
+    DISC_COLS_.forEach(function (dc) { if (v.discs[dc[0]] === "X") flags.push(dc[0] + " disc missing"); });
+    return "<tr><td class=c>" + (i + 1) + "</td><td>" + esc_(v.make) + (sites && sites.length === 1 ? "" : '<div class="sm">' + esc_(v.site) + "</div>") + '</td><td class="b">' + esc_(v.reg) + "</td>" + opCell_(v) + kmCell_(v) +
+      exp(v.exp["Insurance expires"] && v.exp["Insurance expires"].date, v.discs.Insurance) +
+      exp(v.exp["Inspection expires"] && v.exp["Inspection expires"].date, v.discs.Inspection) +
+      exp(v.exp["Imposto expires"] && v.exp["Imposto expires"].date, v.discs.Imposto) +
+      exp(v.extExp, "") + '<td class="sm">' + esc_(flags.join(" · ")) + "</td></tr>";
+  }).join("");
+  return pageHead_("Vehicles & documents – " + title, vs.length + " vehicles · Tab 1", ss) +
+    "<table><tr><th>#</th><th>Type</th><th>Registration</th><th>Opera&shy;tional</th><th class=n>Current km</th><th>Insurance</th><th>Inspection</th><th>Imposto</th><th>Extin&shy;guisher</th><th>Notes</th></tr>" + rows + "</table>" +
+    '<div class="key">Dates from the latest driver check. Red = expired, or the disc is not on the windscreen (reported on the driver check). Amber = expires within ' + warn + " days.</div>";
+}
+
+/** Tab 2 – service status. */
+function tab2Html_(ss, state, sites, title) {
+  const soon = Number(state.set["Due soon (km)"]) || 1000, vs = vehiclesFor_(state, sites);
+  const rows = vs.map(function (v, i) {
+    const cls = v.kmTo === null ? "" : v.kmTo < 0 ? "bad" : v.kmTo <= soon ? "warn" : "";
+    return "<tr><td class=c>" + (i + 1) + "</td><td>" + esc_(v.make) + (sites && sites.length === 1 ? "" : '<div class="sm">' + esc_(v.site) + "</div>") + '</td><td class="b">' + esc_(v.reg) + "</td>" + opCell_(v) + kmCell_(v) +
+      '<td class="n">' + fmtNum_(v.interval) + "</td>" +
+      '<td class="n">' + (v.lastSvcKm ? fmtNum_(v.lastSvcKm) : "") + (v.lastSvcDate ? '<div class="sm">' + d2_(v.lastSvcDate) + "</div>" : "") + "</td>" +
+      '<td class="n b">' + fmtNum_(v.nextKm) + "</td>" +
+      '<td class="n ' + cls + '">' + (v.kmTo === null ? "" : fmtNum_(v.kmTo)) + "</td></tr>";
+  }).join("");
+  return pageHead_("Service status – " + title, vs.length + " vehicles · Tab 2", ss) +
+    "<table><tr><th>#</th><th>Type</th><th>Registration</th><th>Opera&shy;tional</th><th class=n>Current km</th><th class=n>Service interval km</th><th class=n>Last service km / date</th><th class=n>Next service km</th><th class=n>Km to next service</th></tr>" + rows + "</table>" +
+    '<div class="key">Red = service overdue by km. Amber = due within ' + fmtNum_(soon) + " km.</div>";
+}
+
+/** Tab 3 – service record (one row per vehicle, the latest services across the page). */
+function tab3Html_(ss, state, sites, title) {
+  const vs = vehiclesFor_(state, sites), COLS = 6;
+  const sgn = function (n, u) { return n === null || n === undefined ? "" : (n > 0 ? "+" : "") + fmtNum_(n) + u; };
+  const rows = vs.map(function (v, i) {
+    const list = (v.svcList || []).slice(-COLS), cells = [], pad = COLS - list.length;
+    for (let j = 0; j < COLS; j++) {
+      const s = list[j - pad];
+      if (!s) { cells.push("<td></td>"); continue; }
+      const late = (s.kmDiff !== null && s.kmDiff > 0) || (s.dayDiff !== null && s.dayDiff > 0);
+      cells.push('<td class="svc' + (late ? " warn" : "") + '"><span class="k">' + (s.date ? d2_(s.date) : "date ?") + "</span>" + (s.km ? " · " + fmtNum_(s.km) : "") +
+        "<br>" + ([sgn(s.kmDiff, " km"), sgn(s.dayDiff, " d")].filter(String).join(" · ") || "&nbsp;") + (s.driven ? '<br><span class="sm">' + fmtNum_(s.driven) + " km driven</span>" : "") + "</td>");
+    }
+    const late = v.kmTo !== null && v.kmTo < 0;
+    return "<tr><td class=c>" + (i + 1) + "</td><td>" + esc_(v.make) + '<div class="b">' + esc_(v.reg) + "</div>" + (sites && sites.length === 1 ? "" : '<div class="sm">' + esc_(v.site) + "</div>") + "</td>" + opCell_(v) +
+      '<td class="n">' + fmtNum_(v.interval) + (v.months ? '<div class="sm">' + v.months + " months</div>" : "") + "</td>" + cells.join("") +
+      '<td class="svc ' + (late ? "bad" : "") + '"><span class="k">' + fmtNum_(v.nextKm) + " km</span>" + (v.kmTo !== null ? "<br>" + fmtNum_(Math.abs(v.kmTo)) + (v.kmTo < 0 ? " km over" : " km to go") : "") + (v.nextDate ? '<br><span class="sm">date limit ' + d2_(v.nextDate) + "</span>" : "") + "</td></tr>";
+  }).join("");
+  let head = "<tr><th>#</th><th>Vehicle</th><th>Opera&shy;tional</th><th class=n>Interval</th>";
+  for (let j = 0; j < COLS; j++) head += "<th>" + (j === COLS - 1 ? "Latest service" : j === 0 ? "← older" : "") + "</th>";
+  head += "<th>Next service</th></tr>";
+  return pageHead_("Service record – " + title, vs.length + " vehicles · Tab 3 · up to the last " + COLS + " services per vehicle", ss) + "<table>" + head + rows + "</table>" +
+    '<div class="key">Each service: date · km · km early (−) or late (+) against the scheduled km · days early (−) or late (+) against the date limit · km driven since the previous service. Amber = late. Older services: see the vehicle\'s full list.</div>';
+}
+
+/** Tab 4 – one driver check on one A4 page. */
+function checkSheetHtml_(ss, id) {
+  const t = table_(ss, "Checklists"), c = t.rows.filter(function (r) { return String(r["Submission ID"]) === String(id); })[0];
+  if (!c) return null;
+  const skip = ["Received", "Submission ID", "Problem details", "Remarks", "Photos", "Edits", "Last edited", "Submitted on phone", "App language"];
+  const head = ["Check type", "Date", "Department", "Vehicle", "Matrícula", "Km", "Inspector", "Second person (lights)", "Regular driver consulted",
+    "Inspection expires", "Imposto expires", "Insurance expires", "Fire extinguisher expiry", "Next service due", "Result", "Problems", "Warnings"];
+  const val = function (k) { const x = c[k]; return x instanceof Date ? fmtDate_(x) : String(x === null || x === undefined ? "" : x); };
+  const probs = String(c["Problem details"] || "").split("\n").filter(String);
+  const bad = function (k, x) { return x === "X" || (x === "Yes" && /damage|Noises/i.test(k)) || (x === "No" && /^(Vehicle starts|Running well)$/.test(k)); };
+  const rest = t.h.filter(function (k) { return head.indexOf(k) < 0 && skip.indexOf(k) < 0 && k; });
+  const half = Math.ceil(rest.length / 2);
+  const itemTable = function (ks) {
+    return "<table>" + ks.map(function (k) { const x = val(k); return "<tr><td>" + esc_(k) + '</td><td class="c ' + (bad(k, x) ? "bad" : x === "✓" ? "ok" : "") + '" style="width:70px">' + esc_(x || "–") + "</td></tr>"; }).join("") + "</table>";
+  };
+  const photo = linkOf_(c["Photos"]);
+  let h = pageHead_("Driver check – " + val("Matrícula") + " – " + val("Date"), val("Vehicle") + " · " + val("Department") + " · " + val("Check type") + " check", ss);
+  if (num_(c["Km"])) c["Km"] = fmtNum_(num_(c["Km"]));
+  h += '<table style="margin-bottom:6px">' + [["Date", "Date"], ["Km", "Km"], ["Checked by", "Inspector"], ["Second person (lights)", "Second person (lights)"],
+    ["Regular driver consulted", "Regular driver consulted"], ["Result", "Result"]].map(function (p) { return "<tr><td class=b style=\"width:180px\">" + p[0] + "</td><td" + (p[1] === "Result" && val("Result") !== "ALL OK" ? ' class="bad"' : "") + ">" + esc_(val(p[1])) + "</td></tr>"; }).join("") + "</table>";
+  h += "<h2>Problems found (" + probs.length + ")</h2>" + (probs.length ? "<ul style=\"margin:2px 0 6px 16px;padding:0\">" + probs.map(function (p) { return '<li class="prob">' + esc_(p) + "</li>"; }).join("") + "</ul>" : '<p class="ok">None – all OK</p>');
+  if (c["Warnings"]) h += '<p class="warn" style="padding:3px 5px">⚠ ' + esc_(c["Warnings"]) + "</p>";
+  h += "<h2>Documents</h2><table><tr><th>Insurance expires</th><th>Inspection expires</th><th>Imposto expires</th><th>Extinguisher expires</th><th>Next service due</th></tr><tr>" +
+    ["Insurance expires", "Inspection expires", "Imposto expires", "Fire extinguisher expiry", "Next service due"].map(function (k) { return "<td>" + esc_(val(k)) + "</td>"; }).join("") + "</tr></table>";
+  h += '<h2>Checklist</h2><div class="grid2"><div>' + itemTable(rest.slice(0, half)) + "</div><div>" + itemTable(rest.slice(half)) + "</div></div>";
+  if (c["Remarks"]) h += "<h2>Remarks</h2><p style=\"white-space:pre-wrap;margin:2px 0\">" + esc_(c["Remarks"]) + "</p>";
+  h += '<div class="key">Received ' + esc_(val("Received")) + (num_(c["Edits"]) ? " · edited " + num_(c["Edits"]) + "× by the driver" : "") + (photo ? ' · photos: <a href="' + photo + '">' + photo + "</a>" : "") + " · ID " + esc_(id) + "</div>";
+  return h;
+}
+
+/** A vehicle's costs for a year: every job and running cost with a running total. */
+function ledgerHtml_(ss, reg, year) {
+  const state = fleetState_(ss), v = state.byReg[normReg_(reg)];
+  if (!v) return null;
+  const y = Number(year) || new Date().getFullYear(), from = new Date(y, 0, 1), to = new Date(y + 1, 0, 1), cur = state.set["Currency"] || "MZN";
+  const lines = [];
+  table_(ss, "Work Log").rows.forEach(function (w) {
+    if (normReg_(w["Matrícula"]) !== normReg_(reg)) return;
+    const d = asDate_(w["Date"]); if (!d || d < from || d >= to) return;
+    lines.push({ d: d, cat: "Workshop – " + (w["Type"] || "job"), what: [String(w["Work done"] || ""), String(w["Parts"] || "")].filter(String).join("\n"),
+      sup: w["Workshop"], inv: w["Invoice no."], km: num_(w["Km"]), amt: num_(w["Total cost"]), detail: [["Parts", num_(w["Parts cost"])], ["Labour", num_(w["Labour cost"])], ["Other", num_(w["Other cost"])]] });
+  });
+  table_(ss, "Running Costs").rows.forEach(function (r) {
+    if (normReg_(r["Matrícula"]) !== normReg_(reg)) return;
+    const d = asDate_(r["Date"]); if (!d || d < from || d >= to) return;
+    lines.push({ d: d, cat: r["Category"], what: [r["Description"], r["Litres"] ? r["Litres"] + " litres" : ""].filter(String).join(" · "), sup: r["Supplier"], inv: r["Invoice no."], km: num_(r["Km"]), amt: num_(r["Amount"]) });
+  });
+  lines.sort(function (a, b) { return a.d - b.d; });
+  let run = 0; const byCat = {}; let uncosted = 0;
+  const rows = lines.map(function (l) {
+    if (l.amt) { run += l.amt; const k = String(l.cat).replace(/ – .*/, ""); byCat[k] = (byCat[k] || 0) + l.amt; } else uncosted++;
+    const det = (l.detail || []).filter(function (x) { return x[1]; }).map(function (x) { return x[0] + " " + fmtNum_(x[1]); }).join(" · ");
+    return "<tr><td style=\"white-space:nowrap\">" + d2_(l.d) + "</td><td>" + esc_(l.cat) + '</td><td style="white-space:pre-wrap">' + esc_(l.what) + (det ? '<div class="sm">' + det + "</div>" : "") + "</td><td>" + esc_(l.sup || "") +
+      (l.inv ? '<div class="sm">Inv ' + esc_(l.inv) + "</div>" : "") + '</td><td class="n">' + (l.km ? fmtNum_(l.km) : "") + '</td><td class="n ' + (l.amt ? "b" : "warn") + '">' + (l.amt ? fmtNum_(l.amt) : "to cost") + '</td><td class="n">' + fmtNum_(run) + "</td></tr>";
+  }).join("");
+  const cats = Object.keys(byCat).sort().map(function (k) { return "<tr><td>" + esc_(k) + '</td><td class="n">' + fmtNum_(byCat[k]) + "</td></tr>"; }).join("");
+  return pageHead_("Costs " + y + " – " + v.reg, v.make + " · " + v.site + " · " + lines.length + " entries" + (uncosted ? " · " + uncosted + " still to cost" : ""), ss) +
+    "<table><tr><th>Date</th><th>Type</th><th>Work, parts or description</th><th>Supplier</th><th class=n>Km</th><th class=n>Amount " + esc_(cur) + "</th><th class=n>Running total</th></tr>" +
+    (rows || '<tr><td colspan="7" class="grey">Nothing recorded for ' + y + "</td></tr>") + "</table>" +
+    (cats ? '<h2>Total ' + y + ": " + fmtNum_(run) + " " + esc_(cur) + '</h2><table style="width:auto;min-width:40%">' + cats + "</table>" : "");
+}
+
+function reportDoc_(ss, tabs, sites, title, landscape) {
+  const state = enrichState_(ss, fleetState_(ss));
+  const parts = tabs.map(function (t, i) {
+    const h = t === 1 ? tab1Html_(ss, state, sites, title) : t === 2 ? tab2Html_(ss, state, sites, title) : tab3Html_(ss, state, sites, title);
+    return (i ? '<div class="brk"></div>' : "") + h;
+  });
+  return { state: state, html: wrapDoc_(parts.join(""), landscape) };
+}
+function wrapDoc_(body, landscape) { return "<!DOCTYPE html><html><head><meta charset=\"utf-8\">" + pageCss_(landscape) + "</head><body>" + body + "</body></html>"; }
+function pdfOf_(html, name) { return Utilities.newBlob(html, "text/html", name + ".html").getAs("application/pdf").setName(name + ".pdf"); }
+
+/** GET ?action=report|checksheet|vchecks|ledger – printable pages for the controller and accounts pages. */
+function printables_(ss, p) {
+  const login = loginFor_(ss, p.ckey || p.akey);
+  if (!login) return { ok: false, error: "bad key" };
+  const wantPdf = p.format === "pdf";
+  const out = function (html, name, landscape) {
+    const doc = wrapDoc_(html, landscape);
+    return wantPdf ? { ok: true, name: name + ".pdf", pdf: Utilities.base64Encode(pdfOf_(doc, name).getBytes()) } : { ok: true, html: doc };
+  };
+  if (p.action === "report") {
+    const tab = Number(p.tab) || 1;
+    let sites = null, title = "All groups";
+    if (p.group && p.group !== ALL_GROUPS_) {
+      if (!login.all && login.groups.indexOf(p.group) < 0) return { ok: false, error: "not your group" };
+      sites = groupSites_(ss, p.group); title = p.group;
+      if (!sites) return { ok: false, error: "unknown group" };
+    } else if (!login.all) { sites = login.sites; title = login.groups.join(" + "); }
+    const state = enrichState_(ss, fleetState_(ss));
+    const html = tab === 1 ? tab1Html_(ss, state, sites, title) : tab === 2 ? tab2Html_(ss, state, sites, title) : tab3Html_(ss, state, sites, title);
+    return out(html, "Tab " + tab + " – " + title, tab === 3);
+  }
+  const vehOk = function (reg) {
+    const v = fleetState_(ss).byReg[normReg_(reg)];
+    return v && canSee_(login, v.site);
+  };
+  if (p.action === "checksheet") {
+    const c = table_(ss, "Checklists").rows.filter(function (r) { return String(r["Submission ID"]) === String(p.id); })[0];
+    if (!c || !(login.all || vehOk(c["Matrícula"]))) return { ok: false, error: "not found" };
+    return out(checkSheetHtml_(ss, p.id), "Driver check " + prettyReg_(c["Matrícula"]) + " " + d2_(asDate_(c["Date"])).replace(/\//g, "-"), false);
+  }
+  if (p.action === "vchecks") {
+    if (!vehOk(p.reg)) return { ok: false, error: "not found" };
+    const tz = ss.getSpreadsheetTimeZone();
+    const list = table_(ss, "Checklists").rows.filter(function (c) { return normReg_(c["Matrícula"]) === normReg_(p.reg); }).map(function (c) {
+      const rec = c["Received"] instanceof Date ? c["Received"] : asDate_(c["Date"]);
+      return { id: String(c["Submission ID"]), t: rec ? rec.getTime() : 0, date: fmtDate_(asDate_(c["Date"])), received: rec ? Utilities.formatDate(rec, tz, "dd MMM yyyy HH:mm") : "",
+        type: c["Check type"], result: c["Result"], problems: num_(c["Problems"]) || 0, by: c["Inspector"], starts: c["Vehicle starts"] || "" };
+    }).sort(function (a, b) { return b.t - a.t; });
+    return { ok: true, checks: list };
+  }
+  if (p.action === "ledger") {
+    if (!vehOk(p.reg)) return { ok: false, error: "not found" };
+    const h = ledgerHtml_(ss, p.reg, p.year);
+    return h ? out(h, "Costs " + (p.year || new Date().getFullYear()) + " " + prettyReg_(p.reg), false) : { ok: false, error: "not found" };
+  }
+  return { ok: false, error: "unknown action" };
+}
+
+/** POST {kind:"opstatus"} – controller marks a vehicle operational / not operational / back to automatic. */
+function saveOpStatus_(ss, body, login) {
+  const v = fleetState_(ss).byReg[normReg_(body.reg)];
+  if (!v || !canSee_(login, v.site)) return { ok: false, error: "not your vehicle" };
+  const to = { "not": "Not operational", "operational": "Operational", "auto": "Automatic" }[body.set];
+  if (!to) return { ok: false, error: "bad status" };
+  const sh = ss.getSheetByName("Vehicle Status") || newSheet_(ss, "Vehicle Status", VSTATUS_HEADERS, "#0b3d5c");
+  appendRow_(sh, { "Changed on": new Date(), "Matrícula": v.reg, "Set to": to, "By": (body.by || login.name), "Note": body.note || "" });
+  return { ok: true };
+}
+
+// ---------------------------------------------------------------- Monday PDF to each group's department heads
+/** Every Monday (called from sendWeeklyReports): Tab 1 + Tab 2 as one PDF per group to the addresses on the Groups tab. */
+function sendGroupReports() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  ensureGroups_(ss);
+  const set = settings_(ss), test = String(set["Email test mode"]).toUpperCase() !== "NO";
+  const testTo = String(set["Test emails go to"] || Session.getEffectiveUser().getEmail());
+  const tz = ss.getSpreadsheetTimeZone(), when = Utilities.formatDate(new Date(), tz, "dd MMM yyyy");
+  const sent = [];
+  groups_(ss).forEach(function (g) {
+    if (!g.to.length || !g.sites.length) return;
+    const doc = reportDoc_(ss, [1, 2], g.sites, g.name, false), vs = vehiclesFor_(doc.state, g.sites);
+    const notOp = vs.filter(function (v) { return !v.operational; }).length;
+    const over = vs.filter(function (v) { return v.kmTo !== null && v.kmTo < 0; }).length;
+    const docs = vs.reduce(function (n, v) {
+      return n + DISC_COLS_.filter(function (dc) { const e = v.exp[dc[2]]; return v.discs[dc[0]] === "X" || (e && daysBetween_(doc.state.today, e.date) < 0); }).length;
+    }, 0);
+    const name = "Frota360 " + g.name + " " + Utilities.formatDate(new Date(), tz, "yyyy-MM-dd");
+    const subject = "Frota360 – " + g.name + " – " + when + ": " + vs.length + " vehicles, " + notOp + " not operational, " + over + " service overdue, " + docs + " document problems";
+    const html = '<div style="font-family:Arial,sans-serif;font-size:14px;color:#1b2430"><p>Good morning,</p><p>Attached: the weekly <b>' + esc_(g.name) +
+      "</b> fleet sheets (Tab 1 vehicles & documents, Tab 2 service status).</p><ul><li><b>" + notOp + "</b> not operational</li><li><b>" + over +
+      "</b> service overdue by km</li><li><b>" + docs + "</b> expired documents or missing windscreen discs</li></ul>" +
+      '<p style="color:#5d6b7a;font-size:12px">Automatic email from Frota360. To change who receives it, edit the Groups tab of the Vehicle Checks sheet.</p></div>';
+    const to = test ? testTo : g.to.join(",");
+    MailApp.sendEmail(to, test ? "[TEST – for " + g.to.join(", ") + "] " + subject : subject, "Weekly fleet sheets attached.",
+      { htmlBody: html, attachments: [pdfOf_(doc.html, name)], name: "Frota360" });
+    sent.push((test ? "TEST " : "") + g.name + " → " + to);
+  });
+  Logger.log(sent.join("\n"));
+  return sent;
 }
