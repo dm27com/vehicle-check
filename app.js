@@ -446,7 +446,7 @@
 
   // ---------- fleet drop-down (from the Service Schedule workbook, fleet.js) ----------
   const FLEET = window.FLEET || [];
-  const normReg = s => String(s || "").toUpperCase().replace(/\s+/g, "");
+  const normReg = s => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, ""); // ignores spaces, hyphens and dots
   const fleetFind = m => m ? FLEET.find(v => normReg(v.reg) === normReg(m)) : null;
   const fmtKm = n => Number(n).toLocaleString(lang === "pt" ? "pt-PT" : "en-GB");
   function regPicker() {
