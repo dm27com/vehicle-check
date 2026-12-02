@@ -234,26 +234,38 @@
     $("#rgroupWrap").classList.toggle("hidden", sel.options.length < 2);
     $$("#rtabs button").forEach(b => b.classList.toggle("on", +b.dataset.r === REP.tab));
     $("#r4pick").classList.toggle("hidden", REP.tab !== 4);
+    const ys = $("#ryear");
+    if (!ys.options.length) { const now = new Date().getFullYear(); ys.innerHTML = [now, now - 1, now - 2].map(y => `<option>${y}</option>`).join("") + '<option value="">All years</option>'; }
+    $("#ryearWrap").classList.toggle("hidden", REP.tab !== 5);
     if (REP.tab === 4) return openChecks();
-    openPrintable({ action: "report", tab: REP.tab, group: sel.value });
+    openPrintable(Object.assign({ action: "report", tab: REP.tab, group: sel.value }, REP.tab === 5 ? { year: ys.value } : {}));
   }
   $$("#rtabs button").forEach(b => b.addEventListener("click", () => { REP.tab = +b.dataset.r; openReports(); }));
-  $("#rgroup").addEventListener("change", () => { store.set("rgroup", $("#rgroup").value); openReports(); });
+  $("#rgroup").addEventListener("change", () => { store.set("rgroup", $("#rgroup").value); $("#r4veh").innerHTML = ""; openReports(); });
+  $("#ryear").addEventListener("change", openReports);
   function q(params) { return CFG.ENDPOINT + "?" + Object.entries(Object.assign({ ckey: store.get("ckey", "") }, params)).map(([k, x]) => k + "=" + encodeURIComponent(x)).join("&"); }
   async function openPrintable(params, popup) {
     if (popup) { showTab("reports"); $$("#rtabs button").forEach(b => b.classList.remove("on")); $("#r4pick").classList.add("hidden"); }
-    REP.q = params; $("#rmsg").textContent = "Building the page…"; $("#rmsg").classList.remove("hidden"); $("#rframe").classList.add("hidden");
+    REP.q = params; const ticket = REP.ticket = (REP.ticket || 0) + 1;
+    $("#rmsg").textContent = "Building the page…"; $("#rmsg").classList.remove("hidden"); $("#rframe").classList.add("hidden");
     try {
       const j = await (await fetch(q(params), { redirect: "follow" })).json();
+      if (ticket !== REP.ticket) return;            // a newer choice was made while this one was loading
       if (!j.ok) throw new Error(j.error);
       REP.html = j.html; const f = $("#rframe"); f.srcdoc = j.html; f.classList.remove("hidden"); $("#rmsg").classList.add("hidden");
       f.onload = () => { try { f.style.height = (f.contentDocument.documentElement.scrollHeight + 30) + "px"; } catch (e) {} };
-    } catch (e) { $("#rmsg").innerHTML = '<span class="err">Could not build the page: ' + esc(e.message) + "</span>"; }
+    } catch (e) { if (ticket === REP.ticket) $("#rmsg").innerHTML = '<span class="err">Could not build the page: ' + esc(e.message) + "</span>"; }
   }
   async function openChecks() {
     const vs = $("#r4veh");
-    if (!vs.options.length) vs.innerHTML = DATA.fleet.map(v => `<option value="${esc(v.reg)}">${esc(v.reg)} – ${esc(v.make)} (${esc(v.site)})</option>`).join("");
-    if (REP.veh) vs.value = REP.veh; REP.veh = vs.value;
+    if (!vs.options.length) {
+      const g = $("#rgroup").value, gs = ((DATA.me || {}).groupSites || {})[g];
+      const list = DATA.fleet.filter(v => !gs || gs.includes(String(v.site).toLowerCase()))
+        .sort((a, b) => String(a.site).localeCompare(b.site) || String(a.reg).localeCompare(b.reg));
+      vs.innerHTML = list.map(v => `<option value="${esc(v.reg)}">${esc(v.reg)} – ${esc(v.make)} (${esc(v.site)})</option>`).join("");
+    }
+    if (REP.veh && [...vs.options].some(o => o.value === REP.veh)) vs.value = REP.veh; REP.veh = vs.value;
+    if (!vs.value) { $("#r4list").innerHTML = '<span class="muted">No vehicles in this group.</span>'; return; }
     const box = $("#r4list"); box.innerHTML = '<span class="muted">Loading checks…</span>';
     $("#rframe").classList.add("hidden"); $("#rmsg").textContent = "Choose a check to see it as an A4 page."; $("#rmsg").classList.remove("hidden");
     try {

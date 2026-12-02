@@ -982,7 +982,8 @@ function controllerData_(ss, login) {
   }).sort(function (a, b) { return b.t - a.t; }).slice(0, 40);
   return { ok: true, fleet: fleet, defects: defects, workshops: Object.keys(workshops).sort(), parts: parts, recent: recent,
     checks: checks, types: WORK_TYPES, currency: state.set["Currency"],
-    me: { name: login.name, all: login.all, groups: login.groups } };
+    me: { name: login.name, all: login.all, groups: login.groups,
+      groupSites: groups_(ss).reduce(function (o, g) { o[g.name] = g.sites; return o; }, {}) } };
 }
 
 /** The newest driver check on a vehicle, for the controller's vehicle page (starting first). */
@@ -1676,8 +1677,9 @@ function printables_(ss, p) {
       if (!sites) return { ok: false, error: "unknown group" };
     } else if (!login.all) { sites = login.sites; title = login.groups.join(" + "); }
     const state = enrichState_(ss, fleetState_(ss));
-    const html = tab === 1 ? tab1Html_(ss, state, sites, title) : tab === 2 ? tab2Html_(ss, state, sites, title) : tab3Html_(ss, state, sites, title);
-    return out(html, "Tab " + tab + " – " + title, tab === 3);
+    const html = tab === 1 ? tab1Html_(ss, state, sites, title) : tab === 2 ? tab2Html_(ss, state, sites, title)
+      : tab === 5 ? tab5Html_(ss, state, sites, title, p.year) : tab3Html_(ss, state, sites, title);
+    return out(html, (tab === 5 ? "Parts used " + (p.year || "") + " – " : "Tab " + tab + " – ") + title, tab === 3);
   }
   const vehOk = function (reg) {
     const v = fleetState_(ss).byReg[normReg_(reg)];
@@ -1747,4 +1749,56 @@ function sendGroupReports() {
   });
   Logger.log(sent.join("\n"));
   return sent;
+}
+
+/** Tab 5 – parts used, by depot then vehicle (controller parts list, workshop service reports, supervisor-app reports). */
+function tab5Html_(ss, state, sites, title, year) {
+  const y = String(year || "").trim(), from = y ? new Date(Number(y), 0, 1) : null, to = y ? new Date(Number(y) + 1, 0, 1) : null;
+  const inRange = function (d) { return !from || (d && d >= from && d < to); };
+  const vs = vehiclesFor_(state, sites), byReg = {};
+  vs.forEach(function (v) { byReg[normReg_(v.reg)] = { v: v, lines: [] }; });
+  const add = function (reg, l) { const b = byReg[normReg_(reg)]; if (b && inRange(l.d)) b.lines.push(l); };
+  // 1) parts entered on the controller page (structured)
+  const withParts = {};
+  table_(ss, "Parts Used").rows.forEach(function (p) {
+    withParts[String(p["Work ID"])] = 1;
+    add(p["Matrícula"], { d: asDate_(p["Date"]), part: String(p["Part"] || ""), detail: [p["Qty"] ? p["Qty"] + " ×" : "", p["Part no."]].filter(String).join(" "),
+      where: p["Workshop"], cost: num_(p["Line cost"]), src: "Controller" });
+  });
+  // 2) parts written on workshop jobs (imported service reports etc.) that have no structured lines
+  const costed = {};
+  table_(ss, "Work Log").rows.forEach(function (w) {
+    costed[String(w["Work ID"])] = 1;
+    if (withParts[String(w["Work ID"])]) return;
+    String(w["Parts"] || "").split("\n").map(function (x) { return x.trim(); }).filter(function (x) { return x && !/^no parts/i.test(x); }).forEach(function (line) {
+      const m = line.match(/^(.+?)\s+[–-]\s+(.+)$/);
+      add(w["Matrícula"], { d: asDate_(w["Date"]), part: m ? m[1] : line, detail: m ? m[2] : "", where: w["Workshop"], cost: null, src: "Workshop report" });
+    });
+  });
+  // 3) supervisor-app service reports not yet in the Work Log
+  table_(ss, "Service Records").rows.forEach(function (s) {
+    if (costed["SR-" + s["Submission ID"]]) return;
+    Object.keys(s).forEach(function (k) {
+      if (!(k + " – qty & part no." in s)) return;            // only the part columns
+      const pn = String(s[k + " – qty & part no."] || "").trim();
+      if (s[k] === "✓" || (s[k] !== "X" && pn)) add(s["Matrícula"], { d: asDate_(s["Date"]), part: k, detail: pn, where: s["Workshop / mechanic"], cost: null, src: "Supervisor app" });
+    });
+  });
+  let total = 0, count = 0, body = "", lastSite = null;
+  vs.forEach(function (v) {
+    const b = byReg[normReg_(v.reg)];
+    b.lines.sort(function (a, c) { return (a.d || 0) - (c.d || 0); });
+    if (!b.lines.length) return;
+    if (v.site !== lastSite) { body += '<tr><td colspan="6" style="background:#0b3d5c;color:#fff;font-weight:bold;font-size:9pt">' + esc_(v.site) + "</td></tr>"; lastSite = v.site; }
+    body += '<tr><td colspan="6" style="background:#e8eef4;font-weight:bold">' + esc_(v.reg) + ' <span class="sm">' + esc_(v.make) + " · " + b.lines.length + " part line" + (b.lines.length > 1 ? "s" : "") + "</span></td></tr>";
+    b.lines.forEach(function (l) {
+      count++; if (l.cost) total += l.cost;
+      body += "<tr><td style=\"white-space:nowrap\">" + (l.d ? d2_(l.d) : "") + "</td><td>" + esc_(l.part) + "</td><td>" + esc_(l.detail) + "</td><td>" + esc_(l.where || "") +
+        '</td><td class="sm">' + esc_(l.src) + '</td><td class="n">' + (l.cost ? fmtNum_(l.cost) : "") + "</td></tr>";
+    });
+  });
+  return pageHead_("Parts used" + (y ? " " + y : "") + " – " + title, count + " part lines · by depot, then vehicle · Tab 5", ss) +
+    "<table><tr><th>Date</th><th>Part</th><th>Qty / part no.</th><th>Workshop</th><th>From</th><th class=n>Cost " + esc_(state.set["Currency"] || "MZN") + "</th></tr>" +
+    (body || '<tr><td colspan="6" class="grey">No parts recorded' + (y ? " in " + y : "") + "</td></tr>") + "</table>" +
+    (total ? '<div class="key">Costed parts total: ' + fmtNum_(total) + " " + esc_(state.set["Currency"] || "MZN") + ". Parts from workshop reports and the supervisor app have no price until accounts enter the job cost.</div>" : "");
 }
