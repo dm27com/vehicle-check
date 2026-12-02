@@ -253,7 +253,7 @@
     $("#backBtn").classList.toggle("hidden", !h);
     $("#langBtn").textContent = lang === "pt" ? "EN" : "PT";
     $("#hdrTitle").textContent = t("appName");
-    $("#hdrSub").textContent = MODE === "supervisor" ? "Frota360 · LBH · " + t("supervisor") : "Frota360 · LBH Vehicles";
+    $("#hdrSub").textContent = MODE === "supervisor" ? "DM27 Fleet · LBH · " + t("supervisor") : "DM27 Fleet · LBH Vehicles";
     document.documentElement.lang = lang;
     updateNet();
     if (h === "check") return openForm("check");
@@ -271,7 +271,7 @@
     const hist = history.list().slice(0, 8);
     view.innerHTML = `<div class="home">
       <div class="logo-top"><img src="${BASE}icons/lbh-logo.png" alt="LBH Group"></div>
-      <div class="logo-f360"><img src="${BASE}icons/frota360-panel.webp" alt="Frota360"></div>
+      <div class="logo-dm27f"><img src="${BASE}icons/dm27fleet-panel.webp" alt="DM27 Fleet"></div>
       <button class="bigbtn" data-go="check"><span class="ico"><img src="${BASE}icons/vehicle.png" alt=""></span><span><b>${t("newCheck")}</b><small>${t("newCheckSub")}</small></span></button>
       ${MODE === "supervisor" ? `<button class="bigbtn" data-go="service"><span class="ico">🔧</span><span><b>${t("newService")}</b><small>${t("newServiceSub")}</small></span></button>` : ""}
       <div class="card pending" id="pendingBox"><div><div class="n">0</div><div class="lbl"></div></div><button class="btn sec">${t("sendNow")}</button></div>

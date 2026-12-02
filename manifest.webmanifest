@@ -1,7 +1,7 @@
 {
   "id": "./index.html",
-  "name": "Frota360 Vehicle Check – LBH",
-  "short_name": "Frota360",
+  "name": "DM27 Fleet Vehicle Check – LBH",
+  "short_name": "DM27 Fleet",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",

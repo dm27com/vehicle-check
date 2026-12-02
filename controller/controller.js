@@ -48,7 +48,7 @@
       $("#loading").classList.add("hidden"); $("#gate").classList.add("hidden");
       $("#tabs").classList.remove("hidden"); $("#reload").classList.remove("hidden");
       const me = DATA.me || {};
-      $("#who").textContent = "Frota360 · " + (me.name ? me.name + " · " : "") + (me.all ? "all groups" : (me.groups || []).join(" + "));
+      $("#who").textContent = "DM27 Fleet · " + (me.name ? me.name + " · " : "") + (me.all ? "all groups" : (me.groups || []).join(" + "));
       fillLists(); renderFleet(); renderRecent(); vehicleChanged();
       route();
     } catch (e) {
