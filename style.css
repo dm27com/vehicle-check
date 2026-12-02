@@ -120,3 +120,4 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
 h2{text-shadow:0 1px 0 rgba(255,240,200,.45)}
 .item.start .subq{font-weight:600;font-size:15px;margin-top:12px}
 .nostart-note{background:#fff8e6;border:1px solid #f0d9a6;border-radius:var(--r);padding:10px 12px;margin:0 0 10px;font-size:14px;color:var(--ink)}
+.seg.wrap{flex-wrap:wrap}.seg.wrap button{flex:1 1 30%}.seg.err{outline:2px solid var(--bad);outline-offset:3px;border-radius:10px}

@@ -3,6 +3,9 @@
    to the Google Apps Script endpoint in config.js whenever there is signal. */
 (function () {
   "use strict";
+  // Supervisor service/repair report: only "Service" and "Service + Repair" restart the service schedule
+  const JOB_TYPES = [["Service", "Service", "Revisão"], ["Repair", "Repair", "Reparação"], ["Service + Repair", "Service + repair", "Revisão + reparação"],
+    ["Tyres", "Tyres", "Pneus"], ["Bodywork", "Bodywork", "Chaparia"], ["Other", "Other", "Outro"]];
   const CFG = window.APP_CONFIG || {};
   const MODE = window.APP_MODE === "supervisor" ? "supervisor" : "driver";   // set in supervisor/index.html
   const BASE = window.APP_BASE || "";                                        // "../" for the supervisor page
@@ -199,7 +202,7 @@
     // service record
     const row = {
       "Submission ID": rec.id, "Date": f.date, "Vehicle": f.vehicle, "Matrícula": (f.matricula || "").toUpperCase(),
-      "Km": f.km ? Number(f.km) : "", "Workshop / mechanic": f.workshop, "Entered by": f.enteredBy
+      "Km": f.km ? Number(f.km) : "", "Type of work": f.jobType || "", "Workshop / mechanic": f.workshop, "Entered by": f.enteredBy
     };
     PARTS.forEach(p => { const a = f.parts[p.id] || {}; row[p.en] = a.v === "ok" ? "✓" : a.v === "bad" ? "X" : ""; row[p.en + " – qty & part no."] = a.pn || ""; });
     row["Remarks"] = f.remarks; row["Submitted on phone"] = rec.created; row["App language"] = rec.lang.toUpperCase();
@@ -290,7 +293,7 @@
       items: {}, remarks: "", remarkPhotos: [] };
   }
   function blankService() {
-    return { type: "service", date: today(), vehicle: "", matricula: "", km: "", workshop: "", enteredBy: ls.get("me", ""), parts: {}, remarks: "", remarkPhotos: [] };
+    return { type: "service", jobType: "", date: today(), vehicle: "", matricula: "", km: "", workshop: "", enteredBy: ls.get("me", ""), parts: {}, remarks: "", remarkPhotos: [] };
   }
   async function openForm(type) {
     if (!form || form.type !== type) {
@@ -515,7 +518,7 @@
       };
     });
     $$("[data-seg]").forEach(seg => $$("button", seg).forEach(b => b.onclick = () => {
-      form[seg.dataset.seg] = b.dataset.val; $$("button", seg).forEach(x => x.classList.toggle("on", x === b)); saveDraft();
+      form[seg.dataset.seg] = b.dataset.val; seg.classList.remove("err"); $$("button", seg).forEach(x => x.classList.toggle("on", x === b)); saveDraft();
     }));
     bindReg();
     const cb = $("#clearBtn");
@@ -610,6 +613,11 @@
       ${vehicleDatalists()}
       <div id="errBox"></div>
       ${editBanner()}
+      <h2>${t("jobType")}</h2>
+      <div class="seg wrap" data-seg="jobType" id="jobTypeSeg">
+        ${JOB_TYPES.map(([v, en, pt]) => `<button type="button" data-val="${v}" class="${f.jobType === v ? "on" : ""}">${lang === "pt" ? pt : en}</button>`).join("")}
+      </div>
+      <div class="help" style="margin:-4px 0 12px">${t("jobTypeHelp")}</div>
       <h2>${t("details")}</h2>
       <div class="card">
         ${regPicker()}
@@ -640,7 +648,8 @@
     });
     $("#submitBtn").onclick = async () => {
       const errs = [];
-      const first = req(["matricula", "km", "date", "enteredBy"], errs, { matricula: t("matricula"), km: t("km"), date: t("date"), enteredBy: t("yourName") });
+      let first = req(["matricula", "km", "date", "enteredBy"], errs, { matricula: t("matricula"), km: t("km"), date: t("date"), enteredBy: t("yourName") });
+      if (!form.jobType) { const sg = $("#jobTypeSeg"); sg.classList.add("err"); first = first || sg; errs.unshift(t("jobType")); }
       if (errs.length) return showErrors(errs, first);
       await finish();
     };

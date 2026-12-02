@@ -599,14 +599,14 @@ function fleetState_(ss) {
   table_(ss, "Service Records").rows.forEach(function (s) {
     const v = veh(s["Matrícula"]); if (!v) return;
     const d = asDate_(s["Date"]), km = num_(s["Km"]);
-    v.services.push({ date: d, km: km });
+    if (isServiceJob_(s["Type of work"], true)) v.services.push({ date: d, km: km });   // repairs etc. don't restart the schedule
     if (km) v.kms.push({ km: km, date: d });
   });
   table_(ss, "Work Log").rows.forEach(function (w) {
     const v = veh(w["Matrícula"]); if (!v) return;
     const d = asDate_(w["Date"]), km = num_(w["Km"]);
     v.work.push({ date: d, km: km, type: w["Type"], total: num_(w["Total cost"]) || 0, row: w });
-    if (/service/i.test(w["Type"])) v.services.push({ date: d, km: km });
+    if (isServiceJob_(w["Type"], false)) v.services.push({ date: d, km: km });
     if (km) v.kms.push({ km: km, date: d });
   });
   table_(ss, "Defects").rows.forEach(function (d) {
@@ -1151,7 +1151,7 @@ function accountsData_(ss) {
     const parts = sr.h.filter(function (k) { return r[k] === "✓" && !/–/.test(k); })
       .map(function (k) { const pn = r[k + " – qty & part no."]; return k + (pn ? " (" + pn + ")" : ""); });
     jobs.push({ id: "SR-" + sid, date: isoDate_(asDate_(r["Date"])), reg: prettyReg_(r["Matrícula"]), make: r["Vehicle"] || make[normReg_(r["Matrícula"])] || "",
-      site: siteOf(r["Matrícula"]), type: "Service", km: n(r["Km"]), workshop: r["Workshop / mechanic"] || "",
+      site: siteOf(r["Matrícula"]), type: r["Type of work"] || "Service", km: n(r["Km"]), workshop: r["Workshop / mechanic"] || "",
       work: String(r["Remarks"] || ""), parts: parts.join("\n"), partsCost: null, labour: null, other: null, total: null,
       invNo: "", invoice: "", enteredBy: r["Entered by"] || "", source: "Supervisor app", costedBy: "", notes: "", needsCost: true });
   });
@@ -1203,7 +1203,7 @@ function saveJobCost_(ss, body) {
     const parts = h.filter(function (k) { return s[k] === "✓" && !/–/.test(k); })
       .map(function (k) { const pn = s[k + " – qty & part no."]; return k + (pn ? " (" + pn + ")" : ""); });
     appendRow_(wl, { "Received": now, "Work ID": body.id, "Date": s["Date"], "Matrícula": prettyReg_(s["Matrícula"]),
-      "Vehicle": fr ? fr["Make"] : (s["Vehicle"] || ""), "Site": fr ? String(fr["Site"] || "").trim() : "", "Type": "Service",
+      "Vehicle": fr ? fr["Make"] : (s["Vehicle"] || ""), "Site": fr ? String(fr["Site"] || "").trim() : "", "Type": s["Type of work"] || "Service",
       "Km": s["Km"] || "", "Workshop": s["Workshop / mechanic"] || "", "Work done": s["Remarks"] || "", "Parts": parts.join("\n"),
       "Entered by": s["Entered by"] || "", "Source": "Supervisor app (service record " + sid + ")", "Notes": "" });
     r = wl.getLastRow(); cur = readRow_(wl, r);
@@ -1459,8 +1459,8 @@ function enrichState_(ss, state) {
     // every service we know about, oldest first
     const list = [];
     (v.hist || []).forEach(function (h) { list.push({ km: h.km, date: h.date, sched: h.sched, src: h.src, note: h.note }); });
-    svcRec.forEach(function (s) { if (normReg_(s["Matrícula"]) === k) list.push({ km: num_(s["Km"]), date: asDate_(s["Date"]), src: "Supervisor app" }); });
-    v.work.forEach(function (w) { if (/service/i.test(w.type)) list.push({ km: w.km, date: w.date, src: /import/i.test(String(w.row["Entered by"])) ? "Service report" : "Controller" }); });
+    svcRec.forEach(function (s) { if (normReg_(s["Matrícula"]) === k && isServiceJob_(s["Type of work"], true)) list.push({ km: num_(s["Km"]), date: asDate_(s["Date"]), src: "Supervisor app" }); });
+    v.work.forEach(function (w) { if (isServiceJob_(w.type, false)) list.push({ km: w.km, date: w.date, src: /import/i.test(String(w.row["Entered by"])) ? "Service report" : "Controller" }); });
     const merged = [];
     list.filter(function (s) { return s.km || s.date; }).forEach(function (s) {
       const same = merged.filter(function (m) {
@@ -1801,4 +1801,12 @@ function tab5Html_(ss, state, sites, title, year) {
     "<table><tr><th>Date</th><th>Part</th><th>Qty / part no.</th><th>Workshop</th><th>From</th><th class=n>Cost " + esc_(state.set["Currency"] || "MZN") + "</th></tr>" +
     (body || '<tr><td colspan="6" class="grey">No parts recorded' + (y ? " in " + y : "") + "</td></tr>") + "</table>" +
     (total ? '<div class="key">Costed parts total: ' + fmtNum_(total) + " " + esc_(state.set["Currency"] || "MZN") + ". Parts from workshop reports and the supervisor app have no price until accounts enter the job cost.</div>" : "");
+}
+
+/** Does this job restart the service schedule? Only "Service" or "Service + Repair" – never Repair, Tyres, Bodywork…
+ *  Supervisor reports sent before the "Type of work" question existed count as a service (blankIsService). */
+function isServiceJob_(type, blankIsService) {
+  const t = String(type || "").trim();
+  if (!t) return !!blankIsService;
+  return /service|revis/i.test(t);
 }
