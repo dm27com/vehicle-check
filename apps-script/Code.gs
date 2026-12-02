@@ -36,7 +36,7 @@ function doGet(e) {
     if (!login) return json_({ ok: false, error: "bad controller key" });
     try { return json_(controllerData_(ss, login)); } catch (err) { return json_({ ok: false, error: String(err) }); }
   }
-  if (["report", "checksheet", "vchecks", "ledger"].indexOf(p.action) >= 0) {
+  if (["report", "checksheet", "vchecks", "ledger", "checkrow"].indexOf(p.action) >= 0) {
     try { return json_(printables_(SpreadsheetApp.getActiveSpreadsheet(), p)); } catch (err) { return json_({ ok: false, error: String(err) }); }
   }
   if (p.action === "accounts") {
@@ -63,6 +63,13 @@ function doPost(e) {
     }
     const lk = LockService.getScriptLock(); lk.waitLock(30000);
     try { return json_(saveWork_(ss, body)); } catch (err) { return json_({ ok: false, error: String(err) }); } finally { lk.releaseLock(); }
+  }
+  if (body.kind === "checkedit") {   // controller page: correct a driver checklist and add notes
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const login = loginFor_(ss, body.ckey);
+    if (!login) return json_({ ok: false, error: "bad controller key" });
+    const lk = LockService.getScriptLock(); lk.waitLock(30000);
+    try { return json_(saveCheckEdit_(ss, body, login)); } catch (err) { return json_({ ok: false, error: String(err) }); } finally { lk.releaseLock(); }
   }
   if (body.kind === "opstatus") {   // controller page: operational / not operational / automatic
     const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -979,7 +986,7 @@ function controllerData_(ss, login) {
       reg: v ? v.reg : prettyReg_(c["Matrícula"]), make: v ? v.make : c["Vehicle"], site: v ? v.site : c["Department"], km: num_(c["Km"]),
       by: [c["Inspector"], c["Second person (lights)"]].filter(String).join(" / "), type: c["Check type"], result: c["Result"],
       problems: num_(c["Problems"]) || 0, details: String(c["Problem details"] || ""), starts: c["Vehicle starts"] || "", running: c["Running well"] || "",
-      warnings: String(c["Warnings"] || ""), edits: num_(c["Edits"]) || 0 };
+      warnings: String(c["Warnings"] || ""), edits: num_(c["Edits"]) || 0, notes: String(c["Controller notes"] || ""), id: String(c["Submission ID"]) };
   }).sort(function (a, b) { return b.t - a.t; }).slice(0, 40);
   return { ok: true, fleet: fleet, defects: defects, workshops: Object.keys(workshops).sort(), parts: parts, recent: recent,
     checks: checks, types: WORK_TYPES, currency: state.set["Currency"],
@@ -1584,7 +1591,7 @@ function tab3Html_(ss, state, sites, title) {
 function checkSheetHtml_(ss, id) {
   const t = table_(ss, "Checklists"), c = t.rows.filter(function (r) { return String(r["Submission ID"]) === String(id); })[0];
   if (!c) return null;
-  const skip = ["Received", "Submission ID", "Work done", "Problem details", "Remarks", "Photos", "Edits", "Last edited", "Submitted on phone", "App language"];
+  const skip = ["Received", "Submission ID", "Work done", "Controller notes", "Problem details", "Remarks", "Photos", "Edits", "Last edited", "Submitted on phone", "App language"];
   const head = ["Check type", "Date", "Department", "Vehicle", "Matrícula", "Km", "Inspector", "Second person (lights)", "Regular driver",
     "Inspection expires", "Imposto expires", "Insurance expires", "Fire extinguisher expiry", "Next service due", "Result", "Problems", "Warnings",
     "Livrete & Título", "Insurance disc on windscreen", "Inspection disc on windscreen", "Imposto disc on windscreen", "Fire extinguisher"];
@@ -1625,6 +1632,7 @@ function checkSheetHtml_(ss, id) {
     docRow("Imposto (disc on windscreen)", "Imposto disc on windscreen", "Imposto expires") +
     docRow("Fire extinguisher", "Fire extinguisher", "Fire extinguisher expiry")  + "</table>";
   h += '<h2>Checklist</h2><div class="grid2"><div>' + itemTable(rest.slice(0, half)) + "</div><div>" + itemTable(rest.slice(half)) + "</div></div>";
+  if (c["Controller notes"]) h += '<h2>Fleet controller notes</h2><p style="white-space:pre-wrap;margin:2px 0;padding:4px 6px;background:#eef4fa;border-left:3px solid #0b2a40">' + esc_(c["Controller notes"]) + "</p>";
   if (c["Remarks"]) h += "<h2>Remarks</h2><p style=\"white-space:pre-wrap;margin:2px 0\">" + esc_(c["Remarks"]) + "</p>";
   h += '<div class="key">Received ' + esc_(val("Received")) + (num_(c["Edits"]) ? " · edited " + num_(c["Edits"]) + "× by the driver" : "") + (photo ? ' · photos: <a href="' + photo + '">' + photo + "</a>" : "") + " · ID " + esc_(id) + "</div>";
   return h;
@@ -1713,6 +1721,11 @@ function printables_(ss, p) {
     if (!c || !(login.all || vehOk(c["Matrícula"]))) return { ok: false, error: "not found" };
     return out(checkSheetHtml_(ss, p.id), "Driver check " + prettyReg_(c["Matrícula"]) + " " + d2_(asDate_(c["Date"])).replace(/\//g, "-"), false);
   }
+  if (p.action === "checkrow") {
+    const t = table_(ss, "Checklists"), c = t.rows.filter(function (r) { return String(r["Submission ID"]) === String(p.id); })[0];
+    if (!c || !(login.all || vehOk(c["Matrícula"]))) return { ok: false, error: "not found" };
+    return { ok: true, fields: checkFields_(ss, t, c) };
+  }
   if (p.action === "vchecks") {
     if (!vehOk(p.reg)) return { ok: false, error: "not found" };
     const tz = ss.getSpreadsheetTimeZone();
@@ -1729,6 +1742,70 @@ function printables_(ss, p) {
     return h ? out(h, "Costs " + (p.year || new Date().getFullYear()) + " " + prettyReg_(p.reg), false) : { ok: false, error: "not found" };
   }
   return { ok: false, error: "unknown action" };
+}
+
+// ---------------------------------------------------------------- controller edits a driver checklist
+const CHECK_LOCKED_ = ["Received", "Submission ID", "Submitted on phone", "App language", "Photos", "Edits", "Last edited", "Result", "Problems", "Warnings", "Matrícula", "Vehicle"];
+const CHECK_TEXT_ = ["Problem details", "Remarks", "Work done", "Controller notes"];
+const CHECK_DATES_ = ["Date", "Inspection expires", "Imposto expires", "Insurance expires"];
+const badCheckVal_ = function (k, x) { return x === "X" || (x === "Yes" && /damage|Noises/i.test(k)) || (x === "No" && /^(Vehicle starts|Running well)$/.test(k)); };
+
+/** The fields of one check, typed for the controller's edit form (tick / yesno / hl / date / text / line). */
+function checkFields_(ss, t, c) {
+  const tz = ss.getSpreadsheetTimeZone(), seen = {};
+  t.rows.forEach(function (r) { t.h.forEach(function (k) { const x = String(r[k]); if (x === "✓" || x === "X") (seen[k] = seen[k] || {}).tick = 1; if (x === "Yes" || x === "No") (seen[k] = seen[k] || {}).yn = 1; if (x === "H" || x === "L") (seen[k] = seen[k] || {}).hl = 1; }); });
+  const h = t.h.indexOf("Controller notes") < 0 ? t.h.concat(["Controller notes"]) : t.h;
+  return h.filter(String).map(function (k) {
+    const v = c[k], sk = seen[k] || {};
+    const type = CHECK_LOCKED_.indexOf(k) >= 0 ? "locked" : CHECK_TEXT_.indexOf(k) >= 0 ? "text" : CHECK_DATES_.indexOf(k) >= 0 ? "date"
+      : /^(Vehicle starts|Running well|Knows why)/.test(k) || sk.yn ? "yesno" : sk.tick ? "tick" : sk.hl || /\(H\/L\)/.test(k) ? "hl" : "line";
+    const val = v instanceof Date ? Utilities.formatDate(v, tz, type === "date" ? "yyyy-MM-dd" : "dd/MM/yyyy HH:mm") : v === null || v === undefined ? "" : String(v).replace(/^=HYPERLINK\("([^"]+)".*$/, "$1");
+    return { k: k, type: type, v: val };
+  });
+}
+
+/** POST {kind:"checkedit", id, changes:{header:value}, by} – the controller corrects a check; Result / Problems follow the items. */
+function saveCheckEdit_(ss, body, login) {
+  const sh = ss.getSheetByName("Checklists"); if (!sh) return { ok: false, error: "no Checklists tab" };
+  const r = findRow_(sh, String(body.id)); if (!r) return { ok: false, error: "check not found" };
+  const old = readRow_(sh, r);
+  const v = fleetState_(ss).byReg[normReg_(old["Matrícula"])];
+  if (!login.all && !(v && canSee_(login, v.site))) return { ok: false, error: "This vehicle is not in your group" };
+  const tz = ss.getSpreadsheetTimeZone(), ch = body.changes || {}, upd = {}, log = [];
+  const show = function (k, x) { return x instanceof Date ? Utilities.formatDate(x, tz, "dd/MM/yyyy") : x === null || x === undefined ? "" : String(x); };
+  const cols = headers_(sh);
+  Object.keys(ch).forEach(function (k) {
+    if (CHECK_LOCKED_.indexOf(k) >= 0 || (cols.indexOf(k) < 0 && k !== "Controller notes")) return;
+    let nv = ch[k]; if (k === "Km" && nv !== "") nv = num_(nv);
+    const a = show(k, old[k]), b = show(k, toCell_(k, nv)).replace(/^'/, "");
+    if (a === b) return;
+    upd[k] = nv; log.push(k + ": " + (a || "(blank)") + " → " + (b || "(blank)"));
+  });
+  if (!log.length) return { ok: true, changed: 0 };
+  const now = Object.assign({}, old, upd), h = cols;
+  // problem list: drop lines for items now OK, add a line for items now marked bad (unless the controller rewrote the list)
+  if (!("Problem details" in upd)) {
+    let lines = String(old["Problem details"] || "").split("\n").filter(String);
+    Object.keys(upd).forEach(function (k) {
+      if (CHECK_TEXT_.indexOf(k) >= 0) return;
+      const was = badCheckVal_(k, show(k, old[k])), is = badCheckVal_(k, show(k, upd[k]));
+      const item = /^(Vehicle starts|Running well)$/.test(k) ? "Vehicle starts & runs" : k;
+      if (was && !is && !(item === "Vehicle starts & runs" && (badCheckVal_("Vehicle starts", now["Vehicle starts"]) || badCheckVal_("Running well", now["Running well"]))))
+        lines = lines.filter(function (l) { return l.indexOf(item + ":") !== 0; });
+      if (is && !was && !lines.some(function (l) { return l.indexOf(item + ":") === 0; })) lines.push(item + ": marked by fleet controller");
+    });
+    upd["Problem details"] = lines.join("\n");
+  }
+  let bad = h.filter(function (k) { return CHECK_TEXT_.indexOf(k) < 0 && CHECK_LOCKED_.indexOf(k) < 0 && !/^(Vehicle starts|Running well)$/.test(k) && badCheckVal_(k, show(k, now[k])); }).length;
+  if (badCheckVal_("Vehicle starts", now["Vehicle starts"]) || badCheckVal_("Running well", now["Running well"])) bad++;
+  upd["Problems"] = bad;
+  upd["Result"] = bad ? "PROBLEMS" : "ALL OK";
+  writeRow_(sh, r, upd);
+  appendRow_(getSheet_(ss, "Edit Log"), {
+    "Edited on": new Date(), "Submission ID": body.id, "Sheet": "Checklists", "Vehicle": old["Vehicle"], "Matrícula": old["Matrícula"],
+    "Edit no.": "Controller", "Edited by": body.by || login.name || "Fleet controller", "Changes": log.join("\n"), "Photos added": ""
+  });
+  return { ok: true, changed: log.length, result: upd["Result"], problems: upd["Problems"] };
 }
 
 /** POST {kind:"opstatus"} – controller marks a vehicle operational / not operational / back to automatic. */

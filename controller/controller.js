@@ -181,7 +181,7 @@
         <button type="button" class="btn sec" id="goChecks">📋 Driver checklists</button>
         <button type="button" class="btn sec" id="goCosts">💰 Cost list ${new Date().getFullYear()}</button>
         <button type="button" class="btn" id="goWork">Record work on ${esc(v.reg)} →</button></div>`;
-    $("#goChecks").addEventListener("click", () => { REP.tab = 4; REP.veh = v.reg; showTab("reports"); });
+    $("#goChecks").addEventListener("click", () => { REP.tab = 4; REP.veh = v.reg; REP.checkId = ""; showTab("reports"); });
     $("#goCosts").addEventListener("click", () => openPrintable({ action: "ledger", reg: v.reg, year: new Date().getFullYear() }, true));
     $$("[data-op]", out).forEach(b => b.addEventListener("click", () => setOp(v, b.dataset.op)));
     $("#goFeed").addEventListener("click", () => { $("#vsel").value = ""; showTab("vehicle"); scrollTo(0, 0); });
@@ -204,6 +204,7 @@
           <div class="meta">${esc(c.type)} check ${esc(c.date)} · ${esc(c.by)}${c.km ? " · " + fmt(c.km) + " km" : ""}</div>
           ${c.details ? `<ul class="pd">${c.details.split("\n").filter(Boolean).map(l => { const i = l.indexOf(": "); return `<li>${i > 0 ? `<b>${esc(l.slice(0, i))}</b>: ${esc(l.slice(i + 2))}` : esc(l)}</li>`; }).join("")}</ul>` : ""}
           ${c.warnings ? `<div class="warnl">⚠ ${esc(c.warnings)}</div>` : ""}
+          ${c.notes ? `<div class="meta">📝 <b>Controller:</b> ${esc(c.notes)}</div>` : ""}
         </div>`).join("")}</div>` : '<p class="muted">No checks received yet.</p>'}</div>`;
     $$("#vsum .chk").forEach(el => el.addEventListener("click", () => { $("#vsel").value = el.dataset.reg; showTab("vehicle"); scrollTo(0, 0); }));
   }
@@ -284,11 +285,69 @@
       box.innerHTML = j.checks.length ? j.checks.map(c => `<button type="button" class="r4c ${c.starts === "No" || c.problems ? "bad" : "ok"}" data-id="${esc(c.id)}">
           <b>${esc(c.date)}</b> ${esc(c.type || "")} · ${esc(c.by || "")} · ${c.starts === "No" ? "⛔ won't start" : c.problems ? "⚠ " + c.problems + " problem" + (c.problems > 1 ? "s" : "") : "✓ All OK"}</button>`).join("")
         : '<span class="muted">No driver checks for this vehicle yet.</span>';
-      $$("#r4list .r4c").forEach(b => b.addEventListener("click", () => { $$("#r4list .r4c").forEach(x => x.classList.remove("on")); b.classList.add("on"); openPrintable({ action: "checksheet", id: b.dataset.id }); }));
-      const first = $("#r4list .r4c"); if (first) first.click();
+      $$("#r4list .r4c").forEach(b => b.addEventListener("click", () => { $$("#r4list .r4c").forEach(x => x.classList.remove("on")); b.classList.add("on");
+        REP.checkId = b.dataset.id; $("#r4act").classList.remove("hidden"); $("#cedit").classList.add("hidden"); openPrintable({ action: "checksheet", id: b.dataset.id }); }));
+      const want = REP.checkId && $(`#r4list .r4c[data-id="${CSS.escape(REP.checkId)}"]`), first = want || $("#r4list .r4c"); if (first) first.click(); else $("#r4act").classList.add("hidden");
     } catch (e) { box.innerHTML = '<span class="err">' + esc(e.message) + "</span>"; }
   }
-  $("#r4veh").addEventListener("change", () => { REP.veh = $("#r4veh").value; openChecks(); });
+  $("#r4veh").addEventListener("change", () => { REP.veh = $("#r4veh").value; REP.checkId = ""; $("#cedit").classList.add("hidden"); openChecks(); });
+
+  // ---------- controller edits a driver checklist + notes ----------
+  const CE = { fields: [], orig: {} };
+  $("#r4edit").addEventListener("click", openCheckEdit);
+  async function openCheckEdit() {
+    if (!REP.checkId) return;
+    const box = $("#cedit"); box.classList.remove("hidden"); box.innerHTML = '<span class="muted">Loading the check…</span>';
+    box.scrollIntoView({ behavior: "smooth", block: "start" });
+    try {
+      const j = await (await fetch(q({ action: "checkrow", id: REP.checkId }), { redirect: "follow" })).json();
+      if (!j.ok) throw new Error(j.error);
+      CE.fields = j.fields; CE.orig = {}; j.fields.forEach(f => CE.orig[f.k] = f.v);
+      renderCheckEdit();
+    } catch (e) { box.innerHTML = '<span class="err">Could not load the check: ' + esc(e.message) + "</span>"; }
+  }
+  function renderCheckEdit() {
+    const F = CE.fields, by = t => F.filter(f => f.type === t), val = k => (F.find(f => f.k === k) || {}).v || "";
+    const opt = (list, v) => (list.some(([o]) => o === v) ? list : list.concat([[v, v]])).map(([o, l]) => `<option value="${esc(o)}"${o === v ? " selected" : ""}>${esc(l)}</option>`).join("");
+    const tick = [["", "–"], ["✓", "✓ OK"], ["X", "✗ Fault"]], yn = [["", "–"], ["Yes", "Yes"], ["No", "No"]], hl = [["", "–"], ["H", "H"], ["L", "L"]];
+    const cls = (k, v) => v === "✓" || (v === "No" && /damage|Noises/i.test(k)) || (v === "Yes" && /^(Vehicle starts|Running well)$/.test(k)) ? "ok"
+      : v === "X" || (v === "Yes" && /damage|Noises/i.test(k)) || (v === "No" && /^(Vehicle starts|Running well)$/.test(k)) ? "bad" : "";
+    const sel = f => `<div class="ceitem"><span>${esc(f.k)}</span><select data-k="${esc(f.k)}" class="${cls(f.k, f.v)}">${opt(f.type === "tick" ? tick : f.type === "hl" ? hl : yn, f.v)}</select></div>`;
+    const inp = f => f.k === "Check type" ? `<label>${esc(f.k)}<select data-k="${esc(f.k)}">${opt([["Weekly", "Weekly"], ["Before service", "Before service"], ["After service", "After service"]], f.v)}</select></label>` : `<label>${esc(f.k)}<input data-k="${esc(f.k)}" type="${f.type === "date" ? "date" : f.k === "Km" ? "number" : "text"}" value="${esc(f.v)}"></label>`;
+    const area = (k, rows) => `<label>${esc(k)}<textarea data-k="${esc(k)}" rows="${rows}">${esc(val(k))}</textarea></label>`;
+    const lines = F.filter(f => f.type === "date" || f.type === "line");
+    const starts = F.filter(f => /^(Vehicle starts|Running well|Knows why)/.test(f.k));
+    const items = F.filter(f => ["tick", "yesno", "hl"].includes(f.type) && !starts.includes(f));
+    $("#cedit").innerHTML = `<h2>✏ Edit check – ${esc(val("Matrícula"))} · ${esc(val("Vehicle"))}</h2>
+      <p class="muted small">Received ${esc(val("Received"))}. Changes are saved to the Checklists tab and listed in the Edit Log with your name. Result and the problem count update automatically from the items.</p>
+      <div class="cenotes">${area("Controller notes", 3)}</div>
+      <h3>Details</h3><div class="cegrid">${lines.map(inp).join("")}</div>
+      <h3>Starting</h3><div class="ceitems">${starts.map(sel).join("")}</div>
+      <h3>Checklist items</h3><div class="ceitems">${items.map(sel).join("")}</div>
+      <h3>Notes from the check</h3><div class="cegrid" style="grid-template-columns:1fr">${area("Problem details", 4)}${area("Remarks", 3)}${val("Work done") || val("Check type") === "After service" ? area("Work done", 3) : ""}</div>
+      <div class="cebar"><button type="button" class="btn sec" id="ceCancel">Cancel</button><button type="button" class="btn" id="ceSave">💾 Save changes</button></div>`;
+    $$("#cedit [data-k]").forEach(el => el.addEventListener("input", () => {
+      const ch = el.value !== (CE.orig[el.dataset.k] || "");
+      (el.closest(".ceitem") || el.closest("label")).classList.toggle("chg", ch);
+      if (el.tagName === "SELECT") el.className = cls(el.dataset.k, el.value);
+    }));
+    $("#ceCancel").onclick = () => { $("#cedit").classList.add("hidden"); };
+    $("#ceSave").onclick = saveCheckEdit;
+  }
+  async function saveCheckEdit() {
+    const changes = {};
+    $$("#cedit [data-k]").forEach(el => { if (el.value !== (CE.orig[el.dataset.k] || "")) changes[el.dataset.k] = el.value; });
+    if (!Object.keys(changes).length) { toast("Nothing has changed."); return; }
+    const b = $("#ceSave"); b.disabled = true; b.textContent = "Saving…";
+    try {
+      const res = await fetch(CFG.ENDPOINT, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, redirect: "follow",
+        body: JSON.stringify({ key: CFG.APP_KEY, kind: "checkedit", ckey: store.get("ckey", ""), id: REP.checkId, changes, by: (DATA.me || {}).name || "" }) });
+      const j = await res.json(); if (!j.ok) throw new Error(j.error);
+      toast("Saved – " + j.changed + " change" + (j.changed === 1 ? "" : "s") + (j.result ? " · " + j.result : ""));
+      $("#cedit").classList.add("hidden");
+      load().catch(() => {});
+    } catch (e) { alert("Could not save: " + e.message); b.disabled = false; b.textContent = "💾 Save changes"; }
+  }
   $("#rprint").addEventListener("click", () => { const f = $("#rframe"); if (!f.classList.contains("hidden")) f.contentWindow.print(); });
   $("#rpdf").addEventListener("click", async () => {
     if (!REP.q) return; const b = $("#rpdf"); b.disabled = true; b.textContent = "Making PDF…";
