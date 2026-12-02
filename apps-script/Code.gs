@@ -597,7 +597,8 @@ function fleetState_(ss) {
     const v = veh(c["Matrícula"]); if (!v) return;
     const d = asDate_(c["Date"]) || asDate_(c["Received"]), km = num_(c["Km"]);
     v.checks.push({ date: d, km: km, type: c["Check type"], result: c["Result"], starts: c["Vehicle starts"] || "", running: c["Running well"] || "",
-      knowsWhy: c["Knows why it won't start"] || "", by: [c["Inspector"], c["Second person (lights)"]].filter(String).join(" / "), sid: String(c["Submission ID"] || "") });
+      knowsWhy: c["Knows why it won't start"] || "", by: [c["Inspector"], c["Second person (lights)"]].filter(String).join(" / "), sid: String(c["Submission ID"] || ""),
+      closed: String(c["Faults closed"] || "") });
     if (km) v.kms.push({ km: km, date: d });
     ["Inspection expires", "Imposto expires", "Insurance expires"].forEach(function (k) {
       const e = asDate_(c[k]);
@@ -986,7 +987,8 @@ function controllerData_(ss, login) {
       reg: v ? v.reg : prettyReg_(c["Matrícula"]), make: v ? v.make : c["Vehicle"], site: v ? v.site : c["Department"], km: num_(c["Km"]),
       by: [c["Inspector"], c["Second person (lights)"]].filter(String).join(" / "), type: c["Check type"], result: c["Result"],
       problems: num_(c["Problems"]) || 0, details: String(c["Problem details"] || ""), starts: c["Vehicle starts"] || "", running: c["Running well"] || "",
-      warnings: String(c["Warnings"] || ""), edits: num_(c["Edits"]) || 0, notes: String(c["Controller notes"] || ""), id: String(c["Submission ID"]) };
+      warnings: String(c["Warnings"] || ""), edits: num_(c["Edits"]) || 0, notes: String(c["Controller notes"] || ""), id: String(c["Submission ID"]),
+      closed: String(c["Faults closed"] || "") };
   }).sort(function (a, b) { return b.t - a.t; }).slice(0, 40);
   return { ok: true, fleet: fleet, defects: defects, workshops: Object.keys(workshops).sort(), parts: parts, recent: recent,
     checks: checks, types: WORK_TYPES, currency: state.set["Currency"],
@@ -999,7 +1001,7 @@ function lastCheckInfo_(v) {
   if (!v.checks.length) return null;
   const c = v.checks.slice().sort(function (a, b) { return (a.date || 0) - (b.date || 0); }).pop();
   return { date: c.date ? fmtDate_(c.date) : "", km: c.km || null, type: c.type || "", result: c.result || "", starts: c.starts,
-    running: c.running, knowsWhy: c.knowsWhy, by: c.by, sid: c.sid, days: c.date ? daysBetween_(c.date, new Date()) : null };
+    running: c.running, knowsWhy: c.knowsWhy, by: c.by, sid: c.sid, closed: c.closed || "", days: c.date ? daysBetween_(c.date, new Date()) : null };
 }
 
 /** POST {kind:"work"} from the controller page. */
@@ -1591,7 +1593,7 @@ function tab3Html_(ss, state, sites, title) {
 function checkSheetHtml_(ss, id) {
   const t = table_(ss, "Checklists"), c = t.rows.filter(function (r) { return String(r["Submission ID"]) === String(id); })[0];
   if (!c) return null;
-  const skip = ["Received", "Submission ID", "Work done", "Controller notes", "Problem details", "Remarks", "Photos", "Edits", "Last edited", "Submitted on phone", "App language"];
+  const skip = ["Received", "Submission ID", "Work done", "Controller notes", "Faults closed", "Problem details", "Remarks", "Photos", "Edits", "Last edited", "Submitted on phone", "App language"];
   const head = ["Check type", "Date", "Department", "Vehicle", "Matrícula", "Km", "Inspector", "Second person (lights)", "Regular driver",
     "Inspection expires", "Imposto expires", "Insurance expires", "Fire extinguisher expiry", "Next service due", "Result", "Problems", "Warnings",
     "Livrete & Título", "Insurance disc on windscreen", "Inspection disc on windscreen", "Imposto disc on windscreen", "Fire extinguisher"];
@@ -1616,7 +1618,8 @@ function checkSheetHtml_(ss, id) {
   h += '<table style="margin-bottom:6px">' + [["Date", "Date"], ["Km", "Km"], ["Checked by", "Inspector"], ["Second person (lights)", "Second person (lights)"],
     ["Regular driver", "Regular driver"], ["Result", "Result"]].map(function (p) { return "<tr><td class=b style=\"width:180px\">" + p[0] + "</td><td" + (p[1] === "Result" && val("Result") !== "ALL OK" ? ' class="bad"' : "") + ">" + esc_(val(p[1])) + (p[1] === "Km" ? nsHtml : "") + "</td></tr>"; }).join("") + "</table>";
   if (c["Work done"]) h += "<h2>Work done (after service)</h2><p style=\"white-space:pre-wrap;margin:2px 0 6px\">" + esc_(c["Work done"]) + "</p>";
-  h += "<h2>Problems found (" + probs.length + ")</h2>" + (probs.length ? "<ul style=\"margin:2px 0 6px 16px;padding:0\">" + probs.map(function (p) { return '<li class="prob">' + esc_(p) + "</li>"; }).join("") + "</ul>" : '<p class="ok">None – all OK</p>');
+  if (c["Faults closed"] && probs.length) h += '<p style="margin:4px 0;padding:4px 6px;background:#e3f5ea;border-left:3px solid #1e8e4e;color:#1e5e3a"><b>✓ All faults on this check are closed</b> – ' + esc_(c["Faults closed"]) + "</p>";
+  h += "<h2>Problems found (" + probs.length + ")" + (c["Faults closed"] && probs.length ? " – closed" : "") + "</h2>" + (probs.length ? "<ul style=\"margin:2px 0 6px 16px;padding:0\">" + probs.map(function (p) { return '<li class="prob">' + esc_(p) + "</li>"; }).join("") + "</ul>" : '<p class="ok">None – all OK</p>');
   if (c["Warnings"]) h += '<p class="warn" style="padding:3px 5px">⚠ ' + esc_(c["Warnings"]) + "</p>";
   const docRow = function (name, item, exp) {
     const x = item ? val(item) : "", d = exp ? asDate_(c[exp]) : null, days = d ? Math.floor((d - new Date()) / 864e5) : null;
@@ -1732,7 +1735,8 @@ function printables_(ss, p) {
     const list = table_(ss, "Checklists").rows.filter(function (c) { return normReg_(c["Matrícula"]) === normReg_(p.reg); }).map(function (c) {
       const rec = c["Received"] instanceof Date ? c["Received"] : asDate_(c["Date"]);
       return { id: String(c["Submission ID"]), t: rec ? rec.getTime() : 0, date: fmtDate_(asDate_(c["Date"])), received: rec ? Utilities.formatDate(rec, tz, "dd MMM yyyy HH:mm") : "",
-        type: c["Check type"], result: c["Result"], problems: num_(c["Problems"]) || 0, by: c["Inspector"], starts: c["Vehicle starts"] || "" };
+        type: c["Check type"], result: c["Result"], problems: num_(c["Problems"]) || 0, by: c["Inspector"], starts: c["Vehicle starts"] || "",
+        closed: String(c["Faults closed"] || "") };
     }).sort(function (a, b) { return b.t - a.t; });
     return { ok: true, checks: list };
   }
@@ -1746,7 +1750,7 @@ function printables_(ss, p) {
 
 // ---------------------------------------------------------------- controller edits a driver checklist
 const CHECK_LOCKED_ = ["Received", "Submission ID", "Submitted on phone", "App language", "Photos", "Edits", "Last edited", "Result", "Problems", "Warnings", "Matrícula", "Vehicle"];
-const CHECK_TEXT_ = ["Problem details", "Remarks", "Work done", "Controller notes"];
+const CHECK_TEXT_ = ["Problem details", "Remarks", "Work done", "Controller notes", "Faults closed"];
 const CHECK_DATES_ = ["Date", "Inspection expires", "Imposto expires", "Insurance expires"];
 const badCheckVal_ = function (k, x) { return x === "X" || (x === "Yes" && /damage|Noises/i.test(k)) || (x === "No" && /^(Vehicle starts|Running well)$/.test(k)); };
 

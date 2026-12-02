@@ -140,6 +140,7 @@
     // 1. does it start?
     let st;
     if (!c) st = ["grey", "❔", "No driver check yet", "Starting is reported on the driver's vehicle check."];
+    else if (c.starts === "No" && c.closed) st = ["ok", "✓", "Reported not starting on " + c.date + " – faults closed", esc(c.closed)];
     else if (c.starts === "No" && startOpen) st = ["bad", "⛔", "WILL NOT START", esc(startOpen.problem.replace(/^Will not start – /, "")) + ` · reported ${esc(c.date)} by ${esc(c.by)}`];
     else if (c.starts === "No") st = ["ok", "✓", "Reported not starting on " + c.date + " – marked fixed since", "Check it on the next driver check."];
     else if (c.starts === "Yes" && c.running === "No" && startOpen) st = ["warn", "⚠", "STARTS – BUT NOT RUNNING WELL", esc(startOpen.problem.replace(/^Not running well – /, "")) + ` · reported ${esc(c.date)} by ${esc(c.by)}`];
@@ -157,7 +158,7 @@
           ${fact("Service date limit", esc(v.nextDate))}
           ${fact("Last service", esc(v.lastService))}
           ${fact("Last driver check", c ? `${esc(c.date)}${c.days != null ? ` <small>(${c.days === 0 ? "today" : c.days + " day" + (c.days > 1 ? "s" : "") + " ago"})</small>` : ""}` : '<span class="muted">never</span>')}
-          ${fact("Last check result", c ? esc(c.result) : "")}
+          ${fact("Last check result", c ? esc(c.result) + (c.closed && c.result !== "ALL OK" ? " <small>(faults closed)</small>" : "") : "")}
         </div>
         ${exp ? `<div class="exps">${exp}</div>` : ""}
       </div>
@@ -194,12 +195,13 @@
   // latest driver checks, newest received at the top, problems highlighted
   function renderFeed() {
     const list = DATA.checks || [];
-    const badge = c => c.starts === "No" ? '<span class="tag t-bad">⛔ WILL NOT START</span>'
+    const badge = c => c.closed && (c.starts === "No" || c.problems) ? `<span class="tag t-grey">✓ ${c.problems} fault${c.problems === 1 ? "" : "s"} closed</span>`
+      : c.starts === "No" ? '<span class="tag t-bad">⛔ WILL NOT START</span>'
       : c.result === "ALL OK" ? '<span class="tag t-ok">✓ All OK</span>'
       : `<span class="tag t-bad">⚠ ${c.problems} problem${c.problems === 1 ? "" : "s"}</span>` + (c.running === "No" ? ' <span class="tag t-warn">Not running well</span>' : "");
     $("#vsum").innerHTML = `<div class="card"><h2>Latest checks <span class="muted small">– newest received first · click one to open the vehicle</span></h2>
       ${list.length ? `<div class="feed">${list.map(c => `
-        <div class="chk ${c.starts === "No" || c.problems ? "bad" : "ok"}" data-reg="${esc(c.reg)}">
+        <div class="chk ${(c.starts === "No" || c.problems) && !c.closed ? "bad" : "ok"}" data-reg="${esc(c.reg)}">
           <div class="chead"><span class="when">${esc(c.received)}</span><b class="reg">${esc(c.reg)}</b><span class="muted">${esc(c.make)} · ${esc(c.site)}</span>${badge(c)}${c.edits ? ' <span class="tag t-grey">edited</span>' : ""}</div>
           <div class="meta">${esc(c.type)} check ${esc(c.date)} · ${esc(c.by)}${c.km ? " · " + fmt(c.km) + " km" : ""}</div>
           ${c.details ? `<ul class="pd">${c.details.split("\n").filter(Boolean).map(l => { const i = l.indexOf(": "); return `<li>${i > 0 ? `<b>${esc(l.slice(0, i))}</b>: ${esc(l.slice(i + 2))}` : esc(l)}</li>`; }).join("")}</ul>` : ""}
@@ -282,8 +284,8 @@
     try {
       const j = await (await fetch(q({ action: "vchecks", reg: vs.value }), { redirect: "follow" })).json();
       if (!j.ok) throw new Error(j.error);
-      box.innerHTML = j.checks.length ? j.checks.map(c => `<button type="button" class="r4c ${c.starts === "No" || c.problems ? "bad" : "ok"}" data-id="${esc(c.id)}">
-          <b>${esc(c.date)}</b> ${esc(c.type || "")} · ${esc(c.by || "")} · ${c.starts === "No" ? "⛔ won't start" : c.problems ? "⚠ " + c.problems + " problem" + (c.problems > 1 ? "s" : "") : "✓ All OK"}</button>`).join("")
+      box.innerHTML = j.checks.length ? j.checks.map(c => `<button type="button" class="r4c ${(c.starts === "No" || c.problems) && !c.closed ? "bad" : "ok"}" data-id="${esc(c.id)}">
+          <b>${esc(c.date)}</b> ${esc(c.type || "")} · ${esc(c.by || "")} · ${c.closed && (c.starts === "No" || c.problems) ? "✓ " + c.problems + " fault" + (c.problems === 1 ? "" : "s") + " closed" : c.starts === "No" ? "⛔ won't start" : c.problems ? "⚠ " + c.problems + " problem" + (c.problems > 1 ? "s" : "") : "✓ All OK"}</button>`).join("")
         : '<span class="muted">No driver checks for this vehicle yet.</span>';
       $$("#r4list .r4c").forEach(b => b.addEventListener("click", () => { $$("#r4list .r4c").forEach(x => x.classList.remove("on")); b.classList.add("on");
         REP.checkId = b.dataset.id; $("#r4act").classList.remove("hidden"); $("#cedit").classList.add("hidden"); openPrintable({ action: "checksheet", id: b.dataset.id }); }));
@@ -321,6 +323,8 @@
     $("#cedit").innerHTML = `<h2>✏ Edit check – ${esc(val("Matrícula"))} · ${esc(val("Vehicle"))}</h2>
       <p class="muted small">Received ${esc(val("Received"))}. Changes are saved to the Checklists tab and listed in the Edit Log with your name. Result and the problem count update automatically from the items.</p>
       <div class="cenotes">${area("Controller notes", 3)}</div>
+      <div class="cegrid" style="grid-template-columns:1fr auto;align-items:end;margin-top:8px"><label>Faults closed <small class="muted">(leave empty while the faults are still open)</small><input data-k="Faults closed" type="text" value="${esc(val("Faults closed"))}"></label>
+        <button type="button" class="btn sec" id="ceClose">✓ Close all faults</button></div>
       <h3>Details</h3><div class="cegrid">${lines.map(inp).join("")}</div>
       <h3>Starting</h3><div class="ceitems">${starts.map(sel).join("")}</div>
       <h3>Checklist items</h3><div class="ceitems">${items.map(sel).join("")}</div>
@@ -332,6 +336,7 @@
       if (el.tagName === "SELECT") el.className = cls(el.dataset.k, el.value);
     }));
     $("#ceCancel").onclick = () => { $("#cedit").classList.add("hidden"); };
+    $("#ceClose").onclick = () => { const el = $('#cedit [data-k="Faults closed"]'); el.value = "Closed " + new Date().toLocaleDateString("en-GB") + " by " + ((DATA.me || {}).name || "fleet controller"); el.dispatchEvent(new Event("input")); };
     $("#ceSave").onclick = saveCheckEdit;
   }
   async function saveCheckEdit() {
