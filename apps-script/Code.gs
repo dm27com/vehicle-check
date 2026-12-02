@@ -1597,9 +1597,16 @@ function checkSheetHtml_(ss, id) {
   };
   const photo = linkOf_(c["Photos"]);
   let h = pageHead_("Driver check – " + val("Matrícula") + " – " + val("Date"), val("Vehicle") + " · " + val("Department") + " · " + val("Check type") + " check", ss);
-  if (num_(c["Km"])) c["Km"] = fmtNum_(num_(c["Km"]));
+  const kmNow = num_(c["Km"]), nsRaw = String(c["Next service due"] || "").trim();
+  const nsKm = /km/i.test(nsRaw) || /^[\d\s.,]+$/.test(nsRaw) ? num_(String(nsRaw).replace(/[^\d]/g, "")) : 0;
+  let nsHtml = "";
+  if (nsRaw) {
+    nsHtml = ' <span style="margin-left:28px"><b>Next service due</b> ' + esc_(nsKm ? fmtNum_(nsKm) + " km" : val("Next service due")) + "</span>";
+    if (nsKm && kmNow) { const left = nsKm - kmNow; nsHtml += ' <span class="' + (left < 0 ? "bad" : left <= 1000 ? "warn" : "ok") + '" style="padding:1px 5px">' + (left < 0 ? fmtNum_(-left) + " km overdue" : fmtNum_(left) + " km to go") + "</span>"; }
+  }
+  if (kmNow) c["Km"] = fmtNum_(kmNow);
   h += '<table style="margin-bottom:6px">' + [["Date", "Date"], ["Km", "Km"], ["Checked by", "Inspector"], ["Second person (lights)", "Second person (lights)"],
-    ["Regular driver", "Regular driver"], ["Result", "Result"]].map(function (p) { return "<tr><td class=b style=\"width:180px\">" + p[0] + "</td><td" + (p[1] === "Result" && val("Result") !== "ALL OK" ? ' class="bad"' : "") + ">" + esc_(val(p[1])) + "</td></tr>"; }).join("") + "</table>";
+    ["Regular driver", "Regular driver"], ["Result", "Result"]].map(function (p) { return "<tr><td class=b style=\"width:180px\">" + p[0] + "</td><td" + (p[1] === "Result" && val("Result") !== "ALL OK" ? ' class="bad"' : "") + ">" + esc_(val(p[1])) + (p[1] === "Km" ? nsHtml : "") + "</td></tr>"; }).join("") + "</table>";
   h += "<h2>Problems found (" + probs.length + ")</h2>" + (probs.length ? "<ul style=\"margin:2px 0 6px 16px;padding:0\">" + probs.map(function (p) { return '<li class="prob">' + esc_(p) + "</li>"; }).join("") + "</ul>" : '<p class="ok">None – all OK</p>');
   if (c["Warnings"]) h += '<p class="warn" style="padding:3px 5px">⚠ ' + esc_(c["Warnings"]) + "</p>";
   const docRow = function (name, item, exp) {
@@ -1614,8 +1621,7 @@ function checkSheetHtml_(ss, id) {
     docRow("Insurance (disc on windscreen)", "Insurance disc on windscreen", "Insurance expires") +
     docRow("Inspection (disc on windscreen)", "Inspection disc on windscreen", "Inspection expires") +
     docRow("Imposto (disc on windscreen)", "Imposto disc on windscreen", "Imposto expires") +
-    docRow("Fire extinguisher", "Fire extinguisher", "Fire extinguisher expiry") +
-    docRow("Next service due", null, "Next service due") + "</table>";
+    docRow("Fire extinguisher", "Fire extinguisher", "Fire extinguisher expiry")  + "</table>";
   h += '<h2>Checklist</h2><div class="grid2"><div>' + itemTable(rest.slice(0, half)) + "</div><div>" + itemTable(rest.slice(half)) + "</div></div>";
   if (c["Remarks"]) h += "<h2>Remarks</h2><p style=\"white-space:pre-wrap;margin:2px 0\">" + esc_(c["Remarks"]) + "</p>";
   h += '<div class="key">Received ' + esc_(val("Received")) + (num_(c["Edits"]) ? " · edited " + num_(c["Edits"]) + "× by the driver" : "") + (photo ? ' · photos: <a href="' + photo + '">' + photo + "</a>" : "") + " · ID " + esc_(id) + "</div>";
