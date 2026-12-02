@@ -169,7 +169,7 @@
         "Date": f.date, "Department": f.department, "Vehicle": f.vehicle, "Matrícula": (f.matricula || "").toUpperCase(),
         "Km": f.km ? Number(f.km) : "", "Next service due": f.nextService,
         "Inspection expires": f.inspExp, "Imposto expires": f.licExp, "Insurance expires": f.insExp,
-        "Inspector": f.inspector1, "Second person (lights)": f.inspector2, "Regular driver consulted": f.regularDriver,
+        "Inspector": f.inspector1, "Second person (lights)": f.inspector2, "Regular driver": f.regularDriver,
         "Result": defects.length ? "PROBLEMS" : "ALL OK", "Problems": defects.length,
         "Warnings": warnings.join("; ")
       };

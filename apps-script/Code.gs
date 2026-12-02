@@ -80,6 +80,7 @@ function doPost(e) {
     catch (err) { return json_({ ok: false, error: String(err) }); } finally { lk.releaseLock(); }
   }
   if (!body.id || !body.sheet || !body.row || !SHEETS[body.sheet]) return json_({ ok: false, error: "bad payload" });
+  if ("Regular driver consulted" in body.row) { body.row["Regular driver"] = body.row["Regular driver consulted"]; delete body.row["Regular driver consulted"]; } // older phones
 
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
@@ -1582,7 +1583,7 @@ function checkSheetHtml_(ss, id) {
   const t = table_(ss, "Checklists"), c = t.rows.filter(function (r) { return String(r["Submission ID"]) === String(id); })[0];
   if (!c) return null;
   const skip = ["Received", "Submission ID", "Problem details", "Remarks", "Photos", "Edits", "Last edited", "Submitted on phone", "App language"];
-  const head = ["Check type", "Date", "Department", "Vehicle", "Matrícula", "Km", "Inspector", "Second person (lights)", "Regular driver consulted",
+  const head = ["Check type", "Date", "Department", "Vehicle", "Matrícula", "Km", "Inspector", "Second person (lights)", "Regular driver",
     "Inspection expires", "Imposto expires", "Insurance expires", "Fire extinguisher expiry", "Next service due", "Result", "Problems", "Warnings"];
   const val = function (k) { const x = c[k]; return x instanceof Date ? fmtDate_(x) : String(x === null || x === undefined ? "" : x); };
   const probs = String(c["Problem details"] || "").split("\n").filter(String);
@@ -1596,7 +1597,7 @@ function checkSheetHtml_(ss, id) {
   let h = pageHead_("Driver check – " + val("Matrícula") + " – " + val("Date"), val("Vehicle") + " · " + val("Department") + " · " + val("Check type") + " check", ss);
   if (num_(c["Km"])) c["Km"] = fmtNum_(num_(c["Km"]));
   h += '<table style="margin-bottom:6px">' + [["Date", "Date"], ["Km", "Km"], ["Checked by", "Inspector"], ["Second person (lights)", "Second person (lights)"],
-    ["Regular driver consulted", "Regular driver consulted"], ["Result", "Result"]].map(function (p) { return "<tr><td class=b style=\"width:180px\">" + p[0] + "</td><td" + (p[1] === "Result" && val("Result") !== "ALL OK" ? ' class="bad"' : "") + ">" + esc_(val(p[1])) + "</td></tr>"; }).join("") + "</table>";
+    ["Regular driver", "Regular driver"], ["Result", "Result"]].map(function (p) { return "<tr><td class=b style=\"width:180px\">" + p[0] + "</td><td" + (p[1] === "Result" && val("Result") !== "ALL OK" ? ' class="bad"' : "") + ">" + esc_(val(p[1])) + "</td></tr>"; }).join("") + "</table>";
   h += "<h2>Problems found (" + probs.length + ")</h2>" + (probs.length ? "<ul style=\"margin:2px 0 6px 16px;padding:0\">" + probs.map(function (p) { return '<li class="prob">' + esc_(p) + "</li>"; }).join("") + "</ul>" : '<p class="ok">None – all OK</p>');
   if (c["Warnings"]) h += '<p class="warn" style="padding:3px 5px">⚠ ' + esc_(c["Warnings"]) + "</p>";
   h += "<h2>Documents</h2><table><tr><th>Insurance expires</th><th>Inspection expires</th><th>Imposto expires</th><th>Extinguisher expires</th><th>Next service due</th></tr><tr>" +
