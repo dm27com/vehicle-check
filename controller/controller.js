@@ -237,11 +237,21 @@
     const ys = $("#ryear");
     if (!ys.options.length) { const now = new Date().getFullYear(); ys.innerHTML = [now, now - 1, now - 2].map(y => `<option>${y}</option>`).join("") + '<option value="">All years</option>'; }
     $("#ryearWrap").classList.toggle("hidden", REP.tab !== 5);
+    $("#rvehWrap").classList.toggle("hidden", REP.tab !== 5);
+    const rv = $("#rveh");
+    if (!rv.options.length) {   // vehicles of the chosen group, by depot then registration
+      const gs = ((DATA.me || {}).groupSites || {})[sel.value], keep = REP.partsVeh || "";
+      rv.innerHTML = '<option value="">All vehicles</option>' + DATA.fleet.filter(v => !gs || gs.includes(String(v.site).toLowerCase()))
+        .sort((a, b) => String(a.site).localeCompare(b.site) || String(a.reg).localeCompare(b.reg))
+        .map(v => `<option value="${esc(v.reg)}">${esc(v.reg)} – ${esc(v.make)} (${esc(v.site)})</option>`).join("");
+      rv.value = [...rv.options].some(o => o.value === keep) ? keep : "";
+    }
     if (REP.tab === 4) return openChecks();
-    openPrintable(Object.assign({ action: "report", tab: REP.tab, group: sel.value }, REP.tab === 5 ? { year: ys.value } : {}));
+    openPrintable(Object.assign({ action: "report", tab: REP.tab, group: sel.value }, REP.tab === 5 ? { year: ys.value, reg: rv.value } : {}));
   }
   $$("#rtabs button").forEach(b => b.addEventListener("click", () => { REP.tab = +b.dataset.r; openReports(); }));
-  $("#rgroup").addEventListener("change", () => { store.set("rgroup", $("#rgroup").value); $("#r4veh").innerHTML = ""; openReports(); });
+  $("#rgroup").addEventListener("change", () => { store.set("rgroup", $("#rgroup").value); $("#r4veh").innerHTML = ""; $("#rveh").innerHTML = ""; openReports(); });
+  $("#rveh").addEventListener("change", () => { REP.partsVeh = $("#rveh").value; openReports(); });
   $("#ryear").addEventListener("change", openReports);
   function q(params) { return CFG.ENDPOINT + "?" + Object.entries(Object.assign({ ckey: store.get("ckey", "") }, params)).map(([k, x]) => k + "=" + encodeURIComponent(x)).join("&"); }
   async function openPrintable(params, popup) {

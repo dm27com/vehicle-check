@@ -1678,7 +1678,7 @@ function printables_(ss, p) {
     } else if (!login.all) { sites = login.sites; title = login.groups.join(" + "); }
     const state = enrichState_(ss, fleetState_(ss));
     const html = tab === 1 ? tab1Html_(ss, state, sites, title) : tab === 2 ? tab2Html_(ss, state, sites, title)
-      : tab === 5 ? tab5Html_(ss, state, sites, title, p.year) : tab3Html_(ss, state, sites, title);
+      : tab === 5 ? tab5Html_(ss, state, sites, title, p.year, p.reg) : tab3Html_(ss, state, sites, title);
     return out(html, (tab === 5 ? "Parts used " + (p.year || "") + " – " : "Tab " + tab + " – ") + title, tab === 3);
   }
   const vehOk = function (reg) {
@@ -1752,10 +1752,11 @@ function sendGroupReports() {
 }
 
 /** Tab 5 – parts used, by depot then vehicle (controller parts list, workshop service reports, supervisor-app reports). */
-function tab5Html_(ss, state, sites, title, year) {
+function tab5Html_(ss, state, sites, title, year, onlyReg) {
   const y = String(year || "").trim(), from = y ? new Date(Number(y), 0, 1) : null, to = y ? new Date(Number(y) + 1, 0, 1) : null;
   const inRange = function (d) { return !from || (d && d >= from && d < to); };
-  const vs = vehiclesFor_(state, sites), byReg = {};
+  const vs = vehiclesFor_(state, sites).filter(function (v) { return !onlyReg || normReg_(v.reg) === normReg_(onlyReg); }), byReg = {};
+  if (onlyReg && vs.length) title = vs[0].reg + " (" + vs[0].make + ", " + vs[0].site + ")";
   vs.forEach(function (v) { byReg[normReg_(v.reg)] = { v: v, lines: [] }; });
   const add = function (reg, l) { const b = byReg[normReg_(reg)]; if (b && inRange(l.d)) b.lines.push(l); };
   // 1) parts entered on the controller page (structured)
