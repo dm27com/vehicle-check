@@ -1260,7 +1260,7 @@ function saveRunningCost_(ss, body) {
 //  Address(es) in Settings ▸ "Fleet controller email" (several allowed, separated by commas).
 // =====================================================================================
 const CONTROLLER_EMAIL_SETTING = "Fleet controller email";
-const CONTROLLER_PAGE_URL = "https://dm27com.github.io/vehicle-check/controller/";
+const CONTROLLER_PAGE_URL = "https://dm27.com/fleet/app/controller/";
 
 /** Adds a Settings row the first time it is needed; returns the current value. */
 function ensureSetting_(ss, name, value, help) {

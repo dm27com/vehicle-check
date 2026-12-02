@@ -40,17 +40,15 @@ table{border-collapse:collapse;width:100%;background:#fff}td,th{border:1px solid
 <div class="step"><b class="n">6</b> To check it works, paste the URL into your browser. You should see <code>{"ok":true,"app":"vehicle-check",…}</code>.</div>
 <div class="note"><b>If you ever edit Code.gs later:</b> use Deploy ▸ <b>Manage deployments</b> ▸ ✏️ ▸ Version: <b>New version</b> ▸ Deploy. That keeps the same URL, so the phones don't need changing. A "New deployment" would create a new URL.</div>
 
-<h2>Part B: put the app online (about 10 minutes, free)</h2>
-<p>The app needs a web address so phones can install it. The easiest free option is GitHub Pages.</p>
-<div class="step"><b class="n">1</b> Create a free account at <b>github.com</b>.</div>
-<div class="step"><b class="n">2</b> Click <b>+ ▸ New repository</b>. Name it <code>vehicle-check</code>, choose <b>Public</b> and click <b>Create repository</b>.</div>
-<div class="step"><b class="n">3</b> Click <b>uploading an existing file</b>. Open the <code>app</code> folder on your PC, select <b>everything inside it</b> (including the <code>icons</code> folder) and drag it into the browser. Click <b>Commit changes</b>.</div>
-<div class="step"><b class="n">4</b> Go to <b>Settings ▸ Pages</b>. Under "Branch", choose <b>main</b> and <b>/ (root)</b>, then click <b>Save</b>. After a minute or two your app is live at:<br><code>https://YOUR-USERNAME.github.io/vehicle-check/</code></div>
-<div class="note">Only the app's code is public. No check data is stored there; that all goes to your private Google Sheet. If you connect GitHub to Claude (claude.ai ▸ Settings ▸ Connectors), Claude can publish future updates for you directly.<br>
-<b>Alternative to GitHub:</b> Netlify (app.netlify.com/drop). Sign up free and drag the <code>app</code> folder onto the page.</div>
+<h2>Part B: the app online (dm27.com)</h2>
+<p>The apps live on dm27.com under the <code>fleet@dm27.com</code> FTP account:</p>
+<div class="step">Info page: <code>https://dm27.com/fleet/</code><br>Driver app: <code>https://dm27.com/fleet/app/</code><br>Supervisor app: <code>https://dm27.com/fleet/app/supervisor/</code><br>Controller: <code>https://dm27.com/fleet/app/controller/</code><br>Accounts: <code>https://dm27.com/fleet/app/accounts/</code></div>
+<div class="step">To publish changes, double-click <b>UPLOAD DM27 FLEET.cmd</b> in the DM27 Fleet folder on the PC. It sends only the files that have changed.</div>
+<div class="note">Only the app's code is on the website. No check data is stored there; that all goes to your private Google Sheet.</div>
 
 <h2>Part C: install on the drivers' phones (1 minute each)</h2>
 <div class="step"><b>Android (Chrome):</b> open the link → ⋮ menu → <b>Install app</b> (or <b>Add to Home screen</b>).</div>
+<div class="step"><b>Samsung (Samsung Internet):</b> tap the install icon in the address bar, or ☰ → <b>Add page to</b> → <b>Home screen</b>. Or open the link in Chrome instead.</div>
 <div class="step"><b>iPhone (Safari):</b> open the link → Share button □↑ → <b>Add to Home Screen</b>.</div>
 <div class="ok">Open the app once while there is signal. After that it works with <b>no signal</b>: checks are saved on the phone and send themselves automatically when signal returns. The home screen shows how many are waiting to send.</div>
 <p>Send the drivers the link through the LBH Vehicles WhatsApp group. The app opens in Portuguese on Portuguese phones, and the <b>EN / PT</b> button at the top switches language at any time.</p>
