@@ -1584,7 +1584,8 @@ function checkSheetHtml_(ss, id) {
   if (!c) return null;
   const skip = ["Received", "Submission ID", "Problem details", "Remarks", "Photos", "Edits", "Last edited", "Submitted on phone", "App language"];
   const head = ["Check type", "Date", "Department", "Vehicle", "Matrícula", "Km", "Inspector", "Second person (lights)", "Regular driver",
-    "Inspection expires", "Imposto expires", "Insurance expires", "Fire extinguisher expiry", "Next service due", "Result", "Problems", "Warnings"];
+    "Inspection expires", "Imposto expires", "Insurance expires", "Fire extinguisher expiry", "Next service due", "Result", "Problems", "Warnings",
+    "Livrete & Título", "Insurance disc on windscreen", "Inspection disc on windscreen", "Imposto disc on windscreen", "Fire extinguisher"];
   const val = function (k) { const x = c[k]; return x instanceof Date ? fmtDate_(x) : String(x === null || x === undefined ? "" : x); };
   const probs = String(c["Problem details"] || "").split("\n").filter(String);
   const bad = function (k, x) { return x === "X" || (x === "Yes" && /damage|Noises/i.test(k)) || (x === "No" && /^(Vehicle starts|Running well)$/.test(k)); };
@@ -1600,8 +1601,20 @@ function checkSheetHtml_(ss, id) {
     ["Regular driver", "Regular driver"], ["Result", "Result"]].map(function (p) { return "<tr><td class=b style=\"width:180px\">" + p[0] + "</td><td" + (p[1] === "Result" && val("Result") !== "ALL OK" ? ' class="bad"' : "") + ">" + esc_(val(p[1])) + "</td></tr>"; }).join("") + "</table>";
   h += "<h2>Problems found (" + probs.length + ")</h2>" + (probs.length ? "<ul style=\"margin:2px 0 6px 16px;padding:0\">" + probs.map(function (p) { return '<li class="prob">' + esc_(p) + "</li>"; }).join("") + "</ul>" : '<p class="ok">None – all OK</p>');
   if (c["Warnings"]) h += '<p class="warn" style="padding:3px 5px">⚠ ' + esc_(c["Warnings"]) + "</p>";
-  h += "<h2>Documents</h2><table><tr><th>Insurance expires</th><th>Inspection expires</th><th>Imposto expires</th><th>Extinguisher expires</th><th>Next service due</th></tr><tr>" +
-    ["Insurance expires", "Inspection expires", "Imposto expires", "Fire extinguisher expiry", "Next service due"].map(function (k) { return "<td>" + esc_(val(k)) + "</td>"; }).join("") + "</tr></table>";
+  const docRow = function (name, item, exp) {
+    const x = item ? val(item) : "", d = exp ? asDate_(c[exp]) : null, days = d ? Math.floor((d - new Date()) / 864e5) : null;
+    const ec = days === null ? "" : days < 0 ? "bad" : days <= 30 ? "warn" : "ok";
+    const note = days === null ? "" : days < 0 ? " (expired)" : days <= 30 ? " (" + days + " days)" : "";
+    return "<tr><td>" + esc_(name) + '</td><td class="c ' + (item ? (bad(item, x) ? "bad" : x === "✓" ? "ok" : "") : "") + '" style="width:70px">' + esc_(item ? x || "–" : "") +
+      '</td><td class="' + ec + '">' + esc_(exp ? (d ? fmtDate_(d) : val(exp) || "–") + note : "") + "</td></tr>";
+  };
+  h += "<h2>Documents</h2><table><tr><th>Document</th><th>In vehicle</th><th>Expires</th></tr>" +
+    docRow("Livrete & Título", "Livrete & Título") +
+    docRow("Insurance (disc on windscreen)", "Insurance disc on windscreen", "Insurance expires") +
+    docRow("Inspection (disc on windscreen)", "Inspection disc on windscreen", "Inspection expires") +
+    docRow("Imposto (disc on windscreen)", "Imposto disc on windscreen", "Imposto expires") +
+    docRow("Fire extinguisher", "Fire extinguisher", "Fire extinguisher expiry") +
+    docRow("Next service due", null, "Next service due") + "</table>";
   h += '<h2>Checklist</h2><div class="grid2"><div>' + itemTable(rest.slice(0, half)) + "</div><div>" + itemTable(rest.slice(half)) + "</div></div>";
   if (c["Remarks"]) h += "<h2>Remarks</h2><p style=\"white-space:pre-wrap;margin:2px 0\">" + esc_(c["Remarks"]) + "</p>";
   h += '<div class="key">Received ' + esc_(val("Received")) + (num_(c["Edits"]) ? " · edited " + num_(c["Edits"]) + "× by the driver" : "") + (photo ? ' · photos: <a href="' + photo + '">' + photo + "</a>" : "") + " · ID " + esc_(id) + "</div>";
