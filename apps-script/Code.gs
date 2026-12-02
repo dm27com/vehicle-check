@@ -1297,6 +1297,7 @@ function notifyController_(ss, body, row, isEdit, folder, byRef) {
     h += line("Starts", esc_(row["Vehicle starts"]) + (row["Running well"] ? " · running well: " + esc_(row["Running well"]) : "") +
       (row["Knows why it won't start"] ? " · knows why: " + esc_(row["Knows why it won't start"]) : ""));
     h += line("Warnings", esc_(row["Warnings"]));
+    if (row["Work done"]) h += line("Work done", esc_(row["Work done"]).replace(/\n/g, "<br>"));
     h += "</table>";
     if (problems.length) {
       h += '<h3 style="color:#c62828;margin:18px 0 6px">Problems</h3><ul style="margin:0;padding-left:20px">';
@@ -1583,7 +1584,7 @@ function tab3Html_(ss, state, sites, title) {
 function checkSheetHtml_(ss, id) {
   const t = table_(ss, "Checklists"), c = t.rows.filter(function (r) { return String(r["Submission ID"]) === String(id); })[0];
   if (!c) return null;
-  const skip = ["Received", "Submission ID", "Problem details", "Remarks", "Photos", "Edits", "Last edited", "Submitted on phone", "App language"];
+  const skip = ["Received", "Submission ID", "Work done", "Problem details", "Remarks", "Photos", "Edits", "Last edited", "Submitted on phone", "App language"];
   const head = ["Check type", "Date", "Department", "Vehicle", "Matrícula", "Km", "Inspector", "Second person (lights)", "Regular driver",
     "Inspection expires", "Imposto expires", "Insurance expires", "Fire extinguisher expiry", "Next service due", "Result", "Problems", "Warnings",
     "Livrete & Título", "Insurance disc on windscreen", "Inspection disc on windscreen", "Imposto disc on windscreen", "Fire extinguisher"];
@@ -1607,6 +1608,7 @@ function checkSheetHtml_(ss, id) {
   if (kmNow) c["Km"] = fmtNum_(kmNow);
   h += '<table style="margin-bottom:6px">' + [["Date", "Date"], ["Km", "Km"], ["Checked by", "Inspector"], ["Second person (lights)", "Second person (lights)"],
     ["Regular driver", "Regular driver"], ["Result", "Result"]].map(function (p) { return "<tr><td class=b style=\"width:180px\">" + p[0] + "</td><td" + (p[1] === "Result" && val("Result") !== "ALL OK" ? ' class="bad"' : "") + ">" + esc_(val(p[1])) + (p[1] === "Km" ? nsHtml : "") + "</td></tr>"; }).join("") + "</table>";
+  if (c["Work done"]) h += "<h2>Work done (after service)</h2><p style=\"white-space:pre-wrap;margin:2px 0 6px\">" + esc_(c["Work done"]) + "</p>";
   h += "<h2>Problems found (" + probs.length + ")</h2>" + (probs.length ? "<ul style=\"margin:2px 0 6px 16px;padding:0\">" + probs.map(function (p) { return '<li class="prob">' + esc_(p) + "</li>"; }).join("") + "</ul>" : '<p class="ok">None – all OK</p>');
   if (c["Warnings"]) h += '<p class="warn" style="padding:3px 5px">⚠ ' + esc_(c["Warnings"]) + "</p>";
   const docRow = function (name, item, exp) {

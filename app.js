@@ -165,7 +165,8 @@
     if (rec.type === "check") {
       const defects = defectsOf(f), warnings = warningsOf(f);
       const row = {
-        "Submission ID": rec.id, "Check type": f.checkType === "preservice" ? "Before service" : "Weekly",
+        "Submission ID": rec.id, "Check type": f.checkType === "preservice" ? "Before service" : f.checkType === "postservice" ? "After service" : "Weekly",
+        "Work done": f.checkType === "postservice" ? (f.workDone || "") : "",
         "Date": f.date, "Department": f.department, "Vehicle": f.vehicle, "Matrícula": (f.matricula || "").toUpperCase(),
         "Km": f.km ? Number(f.km) : "", "Next service due": f.nextService,
         "Inspection expires": f.inspExp, "Imposto expires": f.licExp, "Insurance expires": f.insExp,
@@ -329,6 +330,11 @@
       <div class="seg" data-seg="checkType">
         <button type="button" data-val="weekly" class="${f.checkType === "weekly" ? "on" : ""}">${t("weekly")}</button>
         <button type="button" data-val="preservice" class="${f.checkType === "preservice" ? "on" : ""}">${t("preService")}</button>
+        ${MODE === "supervisor" ? `<button type="button" data-val="postservice" class="${f.checkType === "postservice" ? "on" : ""}">${t("postService")}</button>` : ""}
+      </div>
+      <div class="card ${f.checkType === "postservice" ? "" : "hidden"}" id="workDoneBox" style="margin-top:12px">
+        <label for="workDone"><b>${t("workDone")} *</b></label>
+        <textarea name="workDone" id="workDone" rows="4" placeholder="${t("workDonePh")}">${esc(f.workDone || "")}</textarea>
       </div>
       <h2>${t("details")}</h2>
       <div class="card">
@@ -518,7 +524,9 @@
       };
     });
     $$("[data-seg]").forEach(seg => $$("button", seg).forEach(b => b.onclick = () => {
-      form[seg.dataset.seg] = b.dataset.val; seg.classList.remove("err"); $$("button", seg).forEach(x => x.classList.toggle("on", x === b)); saveDraft();
+      form[seg.dataset.seg] = b.dataset.val; seg.classList.remove("err"); $$("button", seg).forEach(x => x.classList.toggle("on", x === b));
+      if (seg.dataset.seg === "checkType" && $("#workDoneBox")) $("#workDoneBox").classList.toggle("hidden", b.dataset.val !== "postservice");
+      saveDraft();
     }));
     bindReg();
     const cb = $("#clearBtn");
@@ -584,6 +592,7 @@
       if (a && a.v === "ok" && it.extra === "expiry" && !a.expiry) { const n = $("#it-" + it.id + " [data-expiry]"); n.classList.add("err"); first = first || n; errs.push(itemName(it) + " – " + t("expiry")); }
       if (a && a.v === "ok" && it.extra === "hl" && !a.hl) { const n = $("#it-" + it.id); n.classList.add("err"); first = first || n; errs.push(itemName(it) + " – " + t("level") + " H / L"); }
     });
+    if (f.checkType === "postservice" && !String(f.workDone || "").trim()) { const n = $("#workDone"); n.classList.add("err"); first = n; errs.unshift(t("mWorkDone")); }
     if (errs.length) return showErrors(errs, first);
     await finish();
   }
@@ -660,7 +669,8 @@
     const f = rec.form, L = rec.lang, tt = k => T[L][k];
     const lines = [];
     if (rec.type === "check") {
-      lines.push(tt("waHeader") + (f.checkType === "preservice" ? " (" + tt("preService") + ")" : ""));
+      lines.push(tt("waHeader") + (f.checkType === "preservice" ? " (" + tt("preService") + ")" : f.checkType === "postservice" ? " (" + tt("postService") + ")" : ""));
+      if (f.checkType === "postservice" && f.workDone) { lines.push(""); lines.push(tt("workDone") + ": " + f.workDone); lines.push(""); }
       lines.push(`${f.vehicle} · ${(f.matricula || "").toUpperCase()}`);
       lines.push(`${tt("date")}: ${f.date} · ${tt("km")}: ${f.km}`);
       lines.push(`${tt("inspector1")}: ${f.inspector1} / ${f.inspector2}`);
