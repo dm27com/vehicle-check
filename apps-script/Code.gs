@@ -366,6 +366,11 @@ function onOpen() {
     .addItem("Stop weekly reports", "stopWeeklyReports")
     .addItem("Send the group PDFs (Tab 1 + 2) now", "sendGroupReports")
     .addSeparator()
+    .addItem("Send the daily summary now", "sendDailySummary")
+    .addItem("Send a daily summary preview to me only", "dailySummaryPreview")
+    .addItem("Start the daily summary (every day 06:00)", "startDailySummary")
+    .addItem("Stop the daily summary", "stopDailySummary")
+    .addSeparator()
     .addItem("Run setup again", "setup")
     .addToUi();
 }
@@ -440,7 +445,8 @@ const DEFAULT_SETTINGS = [
   ["Due soon (km)", 1000, "A service counts as 'due soon' within this many km."],
   ["Due soon (days)", 30, "…or within this many days of its date limit."],
   ["Expiry warning (days)", 30, "Documents expiring within this many days are listed."],
-  ["Currency", "MZN", "Shown on costs."]
+  ["Currency", "MZN", "Shown on costs."],
+  ["Daily summary to", "rod@lbhmozambique.com, 27@dm27.com", "Gets the daily summary email every morning at 06:00 (Maputo time). Several addresses allowed, separated by commas. Not affected by Email test mode."]
 ];
 const FLEET_SEED = [
   ["ACI 668 MC", "Mazda BT50", "Maputo", "Yes", 7500, 6, 168216, 175716, ""],
@@ -950,6 +956,131 @@ function stopWeeklyReports() {
   ScriptApp.getProjectTriggers().forEach(function (t) {
     if (["sendWeeklyReports", "refreshFleet"].indexOf(t.getHandlerFunction()) >= 0) ScriptApp.deleteTrigger(t);
   });
+}
+
+// ---------------------------------------------------------------- daily summary email
+/** Every morning: what came in over the last 24 hours, and what needs attention now. */
+function sendDailySummary() { return sendDailySummary_(null); }
+function dailySummaryPreview() { return sendDailySummary_(Session.getEffectiveUser().getEmail()); }
+function startDailySummary() {
+  stopDailySummary();
+  ScriptApp.newTrigger("sendDailySummary").timeBased().everyDays(1).atHour(6).inTimezone("Africa/Maputo").create();
+  try { SpreadsheetApp.getUi().alert("Done. The daily summary goes out every morning around 06:00 Maputo time to: " + settings_(SpreadsheetApp.getActiveSpreadsheet())["Daily summary to"]); } catch (e) {}
+  return "started";
+}
+function stopDailySummary() {
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === "sendDailySummary") ScriptApp.deleteTrigger(t); });
+  return "stopped";
+}
+
+function sendDailySummary_(onlyTo) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  try { refreshFleet(); } catch (e) { console.warn("refresh before daily summary failed: " + e); }
+  const set = settings_(ss), d = dailySummaryData_(ss);
+  const to = onlyTo || String(set["Daily summary to"] || "").split(/[,;\s]+/).filter(function (x) { return /@/.test(x); }).join(",");
+  if (!to) return "no addresses";
+  const subj = (onlyTo ? "[Preview] " : "") + "DM27 Fleet daily summary – " + d.day + ": " + d.checks.length + " check" + (d.checks.length === 1 ? "" : "s") +
+    ", " + d.newProblems + " new problem" + (d.newProblems === 1 ? "" : "s") + ", " + d.notOp.length + " not operational, " + d.overdue.length + " service overdue";
+  MailApp.sendEmail({ to: to, subject: subj, name: "DM27 Fleet", htmlBody: dailySummaryHtml_(ss, d, set),
+    body: "This email needs HTML to display. Open the controller page: " + CONTROLLER_PAGE_URL });
+  return "sent to " + to;
+}
+
+function dailySummaryData_(ss) {
+  const tz = ss.getSpreadsheetTimeZone(), now = new Date(), since = now.getTime() - 24 * 3600 * 1000;
+  const cd = controllerData_(ss), set = settings_(ss), warn = Number(set["Expiry warning (days)"]) || 30;
+  const fleet = cd.fleet.filter(function (v) { return v.active !== false; });
+  const checks = cd.checks.filter(function (c) { return c.t >= since; });
+  const yday = new Date(now.getTime() - 24 * 3600 * 1000); yday.setHours(0, 0, 0, 0);
+  const work = (cd.work || []).filter(function (w) { return w.t >= yday.getTime(); });
+  const docs = [];
+  fleet.forEach(function (v) {
+    (v.expiries || []).forEach(function (x) { if (x.days !== "" && x.days !== null && x.days <= warn) docs.push({ v: v, what: x.what, date: x.date, days: x.days }); });
+  });
+  docs.sort(function (a, b) { return a.days - b.days; });
+  let needCost = [];
+  try { needCost = accountsData_(ss).jobs.filter(function (j) { return j.needsCost; }); } catch (e) {}
+  return {
+    day: Utilities.formatDate(now, tz, "d MMM yyyy"), checks: checks, work: work,
+    newProblems: checks.reduce(function (n, c) { return n + (c.closed ? 0 : (Number(c.problems) || 0)); }, 0),
+    notOp: fleet.filter(function (v) { return v.operational === false; }),
+    overdue: fleet.filter(function (v) { return /OVERDUE/i.test(v.label || v.status || ""); }),
+    dueSoon: fleet.filter(function (v) { return /due soon/i.test(v.label || v.status || ""); }),
+    docs: docs,
+    noCheck: fleet.filter(function (v) { return !v.check || v.check.days === undefined || v.check.days > 7; }),
+    openDefects: cd.defects.length, needCost: needCost, fleetSize: fleet.length
+  };
+}
+
+function dailySummaryHtml_(ss, d, set) {
+  const e = esc_, cur = e(set["Currency"] || "MZN");
+  const C = { navy: "#011439", gold: "#b7791f", ink: "#0f172a", muted: "#64748b", line: "#e2e8f0", bad: "#dc2626", badbg: "#fdecec", warn: "#b45309", warnbg: "#fff4e0", ok: "#16a34a" };
+  const link = function (reg) { return '<a href="' + CONTROLLER_PAGE_URL + "#vehicle/" + encodeURIComponent(normReg_(reg)) + '" style="color:' + C.navy + ';font-weight:700;text-decoration:none">' + e(reg) + "</a>"; };
+  const tile = function (n, label, bad) {
+    return '<td style="padding:4px"><div style="background:' + (bad && n ? C.badbg : "#f8fafc") + ";border:1px solid " + C.line + ';border-radius:12px;padding:10px 6px;text-align:center">' +
+      '<div style="font-size:24px;font-weight:800;color:' + (bad && n ? C.bad : C.navy) + '">' + n + '</div><div style="font-size:11px;color:' + C.muted + '">' + label + "</div></div></td>";
+  };
+  const sec = function (title, n, body, empty) {
+    return '<h2 style="font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:' + C.gold + ';margin:26px 0 8px">— ' + title + (n !== null ? " (" + n + ")" : "") + "</h2>" +
+      (body || '<p style="color:' + C.muted + ';margin:0;font-size:14px">' + empty + "</p>");
+  };
+  const table = function (head, rows) {
+    if (!rows.length) return "";
+    return '<table cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;font-size:14px">' +
+      "<tr>" + head.map(function (h) { return '<th style="text-align:left;font-size:11px;color:' + C.muted + ";text-transform:uppercase;letter-spacing:.06em;padding:6px 8px;border-bottom:1px solid " + C.line + '">' + h + "</th>"; }).join("") + "</tr>" +
+      rows.map(function (r) { return "<tr>" + r.map(function (x) { return '<td style="padding:7px 8px;border-bottom:1px solid #eef2f7;vertical-align:top">' + x + "</td>"; }).join("") + "</tr>"; }).join("") + "</table>";
+  };
+  let h = '<div style="font-family:Inter,Segoe UI,Roboto,Arial,sans-serif;color:' + C.ink + ';max-width:760px;margin:0 auto">' +
+    '<div style="background:' + C.navy + ';border-radius:16px;padding:18px 22px;color:#fff">' +
+    '<img src="https://dm27.com/fleet/app/icons/dm27fleet-header.png" alt="DM27 Fleet" height="40" style="height:40px;border-radius:6px;vertical-align:middle">' +
+    '<span style="font-size:20px;font-weight:800;margin-left:12px;vertical-align:middle">Daily summary</span>' +
+    '<div style="color:#cbd5e1;font-size:13px;margin-top:6px">' + e(d.day) + " · last 24 hours · " + d.fleetSize + " active vehicles</div></div>" +
+    '<table cellpadding="0" cellspacing="0" style="width:100%;margin-top:12px"><tr>' +
+    tile(d.checks.length, "checks in", false) + tile(d.newProblems, "new problems", true) + tile(d.notOp.length, "not operational", true) +
+    tile(d.overdue.length, "service overdue", true) + tile(d.docs.filter(function (x) { return x.days < 0; }).length, "documents expired", true) +
+    tile(d.needCost.length, "jobs to cost", false) + "</tr></table>";
+
+  h += sec("Checks received", d.checks.length, table(["Received", "Vehicle", "Check", "By", "Result"], d.checks.map(function (c) {
+    const res = c.closed ? '<span style="color:' + C.muted + '">' + (c.problems || 0) + " problems · faults closed</span>"
+      : c.problems ? '<b style="color:' + C.bad + '">' + c.problems + " problem" + (c.problems > 1 ? "s" : "") + "</b>" + (c.starts === "No" ? ' <b style="color:' + C.bad + '">· WON\'T START</b>' : "") +
+        '<div style="color:' + C.bad + ';font-size:13px">' + e(String(c.details || "")).replace(/\n/g, "<br>") + "</div>"
+      : '<span style="color:' + C.ok + ';font-weight:700">✓ All OK</span>';
+    return [e(c.received), link(c.reg) + '<div style="color:' + C.muted + ';font-size:12px">' + e(c.make) + " · " + e(c.site) + "</div>", e(c.type), e(c.by), res];
+  })), "No checks came in over the last 24 hours.");
+
+  h += sec("Work and service reports", d.work.length, table(["Date", "Vehicle", "Type", "Workshop", "Work / parts"], d.work.map(function (w) {
+    return [e(w.date), link(w.reg), e(w.type) + (w.src === "supervisor" ? '<div style="color:' + C.muted + ';font-size:12px">supervisor app</div>' : ""), e(w.workshop || ""), e(w.work || "")];
+  })), "None since yesterday.");
+
+  h += sec("Not operational", d.notOp.length, table(["Vehicle", "Depot", "Why"], d.notOp.map(function (v) {
+    return [link(v.reg) + '<div style="color:' + C.muted + ';font-size:12px">' + e(v.make) + "</div>", e(v.site), e(v.opWhy || "")];
+  })), "Every vehicle is operational.");
+
+  h += sec("Services", d.overdue.length + d.dueSoon.length, table(["Vehicle", "Depot", "Status", "Km now", "Next service"], d.overdue.concat(d.dueSoon).map(function (v) {
+    const bad = /OVERDUE/i.test(v.label || "");
+    return [link(v.reg), e(v.site), '<b style="color:' + (bad ? C.bad : C.warn) + '">' + e(v.label) + "</b>", v.latestKm ? fmtNum_(v.latestKm) : "",
+      (v.nextKm ? fmtNum_(v.nextKm) + " km" : "") + (v.kmTo !== undefined && v.kmTo !== "" && v.kmTo !== null ? ' <span style="color:' + (v.kmTo < 0 ? C.bad : C.muted) + '">(' + (v.kmTo < 0 ? fmtNum_(-v.kmTo) + " km over" : fmtNum_(v.kmTo) + " km to go") + ")</span>" : "") +
+      (v.nextDate ? "<br>" + e(v.nextDate) : "")];
+  })), "No services overdue or due soon.");
+
+  h += sec("Documents expired or expiring", d.docs.length, table(["Vehicle", "Depot", "Document", "Expires"], d.docs.map(function (x) {
+    return [link(x.v.reg), e(x.v.site), e(x.what), '<b style="color:' + (x.days < 0 ? C.bad : C.warn) + '">' + e(x.date) + "</b> " +
+      '<span style="color:' + C.muted + '">(' + (x.days < 0 ? -x.days + " days ago" : x.days === 0 ? "today" : "in " + x.days + " days") + ")</span>"];
+  })), "Nothing expires in the next " + (Number(set["Expiry warning (days)"]) || 30) + " days.");
+
+  const bySite = {};
+  d.noCheck.forEach(function (v) { (bySite[v.site] = bySite[v.site] || []).push(v); });
+  h += sec("No check for over 7 days", d.noCheck.length, table(["Depot", "Vehicles (last check)"], Object.keys(bySite).sort().map(function (s) {
+    return ["<b>" + e(s) + "</b> (" + bySite[s].length + ")", bySite[s].map(function (v) {
+      return link(v.reg) + ' <span style="color:' + C.muted + ';font-size:12px">' + (v.check && v.check.date ? e(v.check.date) : "never") + "</span>";
+    }).join(" &nbsp;· ")];
+  })), "Every vehicle was checked in the last 7 days.");
+
+  h += '<p style="margin:26px 0 0;font-size:14px">' + d.openDefects + " open defect" + (d.openDefects === 1 ? "" : "s") + " across the fleet · " +
+    d.needCost.length + " job" + (d.needCost.length === 1 ? "" : "s") + " waiting for costs (" + cur + ").</p>" +
+    '<p style="margin:18px 0 0"><a href="' + CONTROLLER_PAGE_URL + '" style="background:' + C.navy + ';color:#fff;text-decoration:none;font-weight:700;padding:10px 18px;border-radius:999px;display:inline-block">Open the controller page</a></p>' +
+    '<p style="color:' + C.muted + ';font-size:12px;margin-top:22px">Automatic email from DM27 Fleet, every morning at 06:00. Change who gets it on the Settings tab of the Vehicle Checks sheet (“Daily summary to”).</p></div>';
+  return h;
 }
 
 // ---------------------------------------------------------------- controller endpoints
