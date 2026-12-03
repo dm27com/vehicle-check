@@ -146,6 +146,8 @@ function doPost(e) {
     }
     // Email the fleet controller (never stops the report being saved)
     try { notifyController_(ss, body, row, !!old, folder, byRef); } catch (mailErr) { console.warn("controller email failed: " + mailErr); }
+    // keep the Fleet tab's km / service figures current (never stops the report being saved)
+    try { writeFleet_(ss, fleetState_(ss), true); } catch (fleetErr) { console.warn("fleet refresh failed: " + fleetErr); }
     return json_({ ok: true });
   } catch (err) {
     return json_({ ok: false, error: String(err) });
@@ -975,9 +977,23 @@ function controllerData_(ss, login) {
   const workshops = {}; wl.forEach(function (w) { if (w["Workshop"]) workshops[w["Workshop"]] = 1; });
   const parts = {}; pu.forEach(function (p) { if (p["Part"]) parts[p["Part"]] = { partNo: p["Part no."], unit: p["Unit cost"] }; });
   const seen = {}; state.list.forEach(function (v) { seen[normReg_(v.reg)] = 1; });
-  const recent = wl.filter(function (w) { return login.all || seen[normReg_(w["Matrícula"])]; }).slice(-25).reverse().map(function (w) {
-    return { date: fmtDate_(asDate_(w["Date"])), reg: w["Matrícula"], type: w["Type"], workshop: w["Workshop"], total: num_(w["Total cost"]), work: String(w["Work done"] || "").split("\n")[0] };
+  // work: controller/accounts Work Log + supervisor-app service reports not yet costed (once costed they are in the Work Log as SR-…)
+  const costedIds = {}; wl.forEach(function (w) { costedIds[String(w["Work ID"])] = 1; });
+  const work = wl.filter(function (w) { return login.all || seen[normReg_(w["Matrícula"])]; }).map(function (w) {
+    const d = asDate_(w["Date"]);
+    return { t: d ? d.getTime() : 0, date: fmtDate_(d), reg: prettyReg_(w["Matrícula"]), type: w["Type"], workshop: w["Workshop"], km: num_(w["Km"]),
+      total: num_(w["Total cost"]), work: String(w["Work done"] || "").split("\n")[0], src: "work" };
   });
+  table_(ss, "Service Records").rows.forEach(function (s) {
+    if (costedIds["SR-" + s["Submission ID"]] || !(login.all || seen[normReg_(s["Matrícula"])])) return;
+    const d = asDate_(s["Date"]) || asDate_(s["Received"]);
+    const done = Object.keys(s).filter(function (k) { return k + " – qty & part no." in s && (s[k] === "✓" || String(s[k + " – qty & part no."] || "").trim()); })
+      .map(function (k) { const pn = String(s[k + " – qty & part no."] || "").trim(); return k + (pn ? " (" + pn + ")" : ""); });
+    work.push({ t: d ? d.getTime() : 0, date: fmtDate_(d), reg: prettyReg_(s["Matrícula"]), type: s["Type of work"], workshop: s["Workshop / mechanic"], km: num_(s["Km"]),
+      total: null, work: done.concat(s["Remarks"] ? [String(s["Remarks"])] : []).join(" · "), by: s["Entered by"] || "", src: "supervisor" });
+  });
+  work.sort(function (a, b) { return b.t - a.t; });
+  const recent = work.slice(0, 25);
   // the newest driver checks, latest received first, for the front of the vehicle page
   const tz = ss.getSpreadsheetTimeZone(), siteOf = {};
   state.list.forEach(function (v) { siteOf[normReg_(v.reg)] = v; });
@@ -990,7 +1006,7 @@ function controllerData_(ss, login) {
       warnings: String(c["Warnings"] || ""), edits: num_(c["Edits"]) || 0, notes: String(c["Controller notes"] || ""), id: String(c["Submission ID"]),
       closed: String(c["Faults closed"] || "") };
   }).sort(function (a, b) { return b.t - a.t; }).slice(0, 40);
-  return { ok: true, fleet: fleet, defects: defects, workshops: Object.keys(workshops).sort(), parts: parts, recent: recent,
+  return { ok: true, fleet: fleet, defects: defects, workshops: Object.keys(workshops).sort(), parts: parts, recent: recent, work: work,
     checks: checks, types: WORK_TYPES, currency: state.set["Currency"],
     me: { name: login.name, all: login.all, groups: login.groups,
       groupSites: groups_(ss).reduce(function (o, g) { o[g.name] = g.sites; return o; }, {}) } };

@@ -123,8 +123,17 @@
 
   function renderRecent() {
     $("#recentTable").innerHTML = `<thead><tr><th>Date</th><th>Matrícula</th><th>Type</th><th>Workshop</th><th>Work</th><th class="num">Total (${esc(DATA.currency)})</th></tr></thead><tbody>` +
-      (DATA.recent.length ? DATA.recent.map(r => `<tr><td>${esc(r.date)}</td><td><b>${esc(r.reg)}</b></td><td>${esc(r.type)}</td><td>${esc(r.workshop)}</td><td>${esc(r.work)}</td><td class="num">${fmt(r.total)}</td></tr>`).join("")
+      (DATA.recent.length ? DATA.recent.map(r => `<tr><td>${esc(r.date)}</td><td><b>${esc(r.reg)}</b></td><td>${esc(r.type)}${srcTag(r)}</td><td>${esc(r.workshop)}</td><td>${esc(r.work)}</td><td class="num">${r.total != null ? fmt(r.total) : '<span class="muted">to cost</span>'}</td></tr>`).join("")
         : '<tr><td colspan="6" class="muted">Nothing recorded yet.</td></tr>') + "</tbody>";
+  }
+
+  const srcTag = r => r.src === "supervisor" ? ` <span class="tag t-grey" title="Sent from the supervisor app${r.by ? " by " + esc(r.by) : ""}">supervisor app</span>` : "";
+  function workCard(v) {
+    const list = (DATA.work || []).filter(w => w.reg === v.reg).slice(0, 8);
+    return `<div class="card"><h2>Work &amp; service reports</h2>
+      ${list.length ? `<div class="scroll"><table class="list"><thead><tr><th>Date</th><th>Type</th><th>Workshop</th><th>Work / parts</th><th class="num">Km</th><th class="num">Total (${esc(DATA.currency)})</th></tr></thead><tbody>${list.map(r =>
+        `<tr><td>${esc(r.date)}</td><td>${esc(r.type)}${srcTag(r)}</td><td>${esc(r.workshop)}</td><td>${esc(r.work)}</td><td class="num">${r.km ? fmt(r.km) : ""}</td><td class="num">${r.total != null ? fmt(r.total) : '<span class="muted">to cost</span>'}</td></tr>`).join("")}</tbody></table></div>`
+        : '<p class="muted">No work or service reports on this vehicle yet.</p>'}</div>`;
   }
 
   // ---------- vehicle summary ----------
@@ -178,6 +187,7 @@
             <small>${esc(d.date)} · ${esc(d.by)} · <span class="pill ${d.status === "In progress" ? "p-Due" : "p-OVERDUE"}">${esc(d.status)}</span></small></li>`).join("")}</ol>`
           : '<p class="muted">No open problems on this vehicle.</p>'}
       </div>
+      ${workCard(v)}
       <div class="actions"><button type="button" class="btn sec" id="goFeed">← Latest checks</button>
         <button type="button" class="btn sec" id="goChecks">📋 Driver checklists</button>
         <button type="button" class="btn sec" id="goCosts">💰 Cost list ${new Date().getFullYear()}</button>
