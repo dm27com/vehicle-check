@@ -9,7 +9,7 @@
   const CFG = window.APP_CONFIG || {};
   const MODE = window.APP_MODE === "supervisor" ? "supervisor" : "driver";   // set in supervisor/index.html
   const BASE = window.APP_BASE || "";                                        // "../" for the supervisor page
-  const ITEMS = window.CHECK_ITEMS, PARTS = window.SERVICE_PARTS;
+  const ITEMS = window.CHECK_ITEMS, PARTS = window.SERVICE_PARTS, TYRES = window.TYRE_POSITIONS || [], TACTS = window.TYRE_ACTIONS || [];
   const $ = (s, el = document) => el.querySelector(s);
   const $$ = (s, el = document) => Array.from(el.querySelectorAll(s));
   const view = $("#view");
@@ -206,6 +206,11 @@
       "Km": f.km ? Number(f.km) : "", "Type of work": f.jobType || "", "Workshop / mechanic": f.workshop, "Entered by": f.enteredBy
     };
     PARTS.forEach(p => { const a = f.parts[p.id] || {}; row[p.en] = a.v === "ok" ? "✓" : a.v === "bad" ? "X" : ""; row[p.en + " – qty & part no."] = a.pn || ""; });
+    const ty = f.tyres || {};
+    if (TYRES.some(p => (ty[p.id] || {}).a) || ty.align || ty.balance) {
+      TYRES.forEach(p => { const x = ty[p.id] || {}, act = TACTS.find(k => k.id === x.a); row["Tyre " + p.en] = act ? act.en : ""; row["Tyre " + p.en + " – size & brand"] = x.d || ""; });
+      row["Wheel alignment"] = ty.align ? "✓" : ""; row["Wheel balancing"] = ty.balance ? "✓" : "";
+    }
     row["Remarks"] = f.remarks; row["Submitted on phone"] = rec.created; row["App language"] = rec.lang.toUpperCase();
     (f.remarkPhotos || []).forEach((p, i) => photos.push({ ref: "remarks", name: "Service " + (i + 1), mime: "image/jpeg", data: b64(p) }));
     return Object.assign(base, { sheet: "Service Records", row, photos, defects: [] });
@@ -294,7 +299,7 @@
       items: {}, remarks: "", remarkPhotos: [] };
   }
   function blankService() {
-    return { type: "service", jobType: "", date: today(), vehicle: "", matricula: "", km: "", workshop: "", enteredBy: ls.get("me", ""), parts: {}, remarks: "", remarkPhotos: [] };
+    return { type: "service", jobType: "", date: today(), vehicle: "", matricula: "", km: "", workshop: "", enteredBy: ls.get("me", ""), parts: {}, tyres: {}, tyresOpen: false, remarks: "", remarkPhotos: [] };
   }
   async function openForm(type) {
     if (!form || form.type !== type) {
@@ -614,6 +619,41 @@
     if (navigator.onLine) { const ok = await sync(); if (lastDone && lastDone.rec.id === rec.id && ok && !(await DB.get("queue", rec.id))) { lastDone.status = "sent"; if (location.hash === "#/done") renderDone(); } }
   }
 
+  // ---------- tyres (on the service / repair record) ----------
+  function tyreCard(f) {
+    f.tyres = f.tyres || {};
+    const show = f.jobType === "Tyres" || f.tyresOpen || TYRES.some(p => (f.tyres[p.id] || {}).a);
+    if (!show) return f.jobType ? `<div style="margin:-2px 0 14px"><button type="button" class="linkbtn" id="addTyres">${t("addTyres")}</button></div>` : "";
+    const L = o => lang === "pt" ? o.pt : o.en;
+    return `<h2>${t("tyres")}</h2>
+      <div class="card" id="tyreCard"><div class="help" style="margin-bottom:6px">${t("tyresIntro")}</div>
+      ${TYRES.map(p => { const x = f.tyres[p.id] || {}; return `<div class="tyre" data-tyre="${p.id}">
+          <b>${esc(L(p))}</b>
+          <div class="seg wrap">${TACTS.map(k => `<button type="button" data-a="${k.id}" class="${x.a === k.id ? "on" : ""}">${esc(L(k))}</button>`).join("")}</div>
+          <input class="pn${x.a ? "" : " hidden"}" placeholder="${esc(t("tyreDetails"))}" value="${esc(x.d || "")}"></div>`; }).join("")}
+      <div class="tyre-x">
+        <label><input type="checkbox" data-tx="align" ${f.tyres.align ? "checked" : ""}> ${t("alignment")}</label>
+        <label><input type="checkbox" data-tx="balance" ${f.tyres.balance ? "checked" : ""}> ${t("balancing")}</label>
+      </div></div>`;
+  }
+  function bindTyres() {
+    const f = form; f.tyres = f.tyres || {};
+    const add = $("#addTyres");
+    if (add) add.onclick = () => { f.tyresOpen = true; $("#tyreWrap").innerHTML = tyreCard(f); bindTyres(); saveDraft(); };
+    $$("[data-tyre]").forEach(row => {
+      const id = row.dataset.tyre, x = () => (f.tyres[id] = f.tyres[id] || {});
+      $$("[data-a]", row).forEach(b => b.onclick = () => {
+        x().a = x().a === b.dataset.a ? "" : b.dataset.a;
+        $$("[data-a]", row).forEach(o => o.classList.toggle("on", o.dataset.a === x().a));
+        $(".pn", row).classList.toggle("hidden", !x().a);
+        const c = $("#tyreCard"); if (c) c.classList.remove("err");
+        saveDraft();
+      });
+      $(".pn", row).oninput = e => { x().d = e.target.value; saveDraft(); };
+    });
+    $$("[data-tx]").forEach(cb => cb.onchange = () => { f.tyres[cb.dataset.tx] = cb.checked; const c = $("#tyreCard"); if (c) c.classList.remove("err"); saveDraft(); });
+  }
+
   // ---------- service record ----------
   function renderService() {
     view.classList.remove("is-home");
@@ -634,6 +674,7 @@
         <div class="two">${field("date", t("date"), "date")}${field("workshop", t("workshop"))}</div>
         ${field("enteredBy", t("yourName"), "text", 'list="dl-names" autocapitalize="characters" autocomplete="off"')}
       </div>
+      <div id="tyreWrap">${tyreCard(f)}</div>
       <h2>${t("checklist")}</h2>
       <div class="card"><div class="help" style="margin-bottom:6px">${t("serviceIntro")}</div>
       ${PARTS.map(p => { const a = f.parts[p.id] || {}; return `<div class="svc" data-part="${p.id}">
@@ -655,10 +696,14 @@
       };
       $(".pn", row).oninput = e => { a().pn = e.target.value; saveDraft(); };
     });
+    bindTyres();
+    $$("#jobTypeSeg button").forEach(b => b.addEventListener("click", () => { $("#tyreWrap").innerHTML = tyreCard(form); bindTyres(); }));
     $("#submitBtn").onclick = async () => {
       const errs = [];
       let first = req(["matricula", "km", "date", "enteredBy"], errs, { matricula: t("matricula"), km: t("km"), date: t("date"), enteredBy: t("yourName") });
       if (!form.jobType) { const sg = $("#jobTypeSeg"); sg.classList.add("err"); first = first || sg; errs.unshift(t("jobType")); }
+      const ty = form.tyres || {};
+      if (form.jobType === "Tyres" && !TYRES.some(p => (ty[p.id] || {}).a) && !ty.align && !ty.balance) { const c = $("#tyreCard"); if (c) c.classList.add("err"); first = first || c; errs.push(t("mTyres")); }
       if (errs.length) return showErrors(errs, first);
       await finish();
     };
@@ -686,6 +731,9 @@
       lines.push(`${f.vehicle || ""} · ${(f.matricula || "").toUpperCase()}`);
       lines.push(`${tt("date")}: ${f.date} · ${tt("km")}: ${f.km}`);
       PARTS.forEach(p => { const a = f.parts[p.id]; if (a && a.v) lines.push(`${a.v === "ok" ? "✓" : "✕"} ${L === "pt" ? p.pt : p.en}${a.pn ? " – " + a.pn : ""}`); });
+      const ty = f.tyres || {};
+      TYRES.forEach(p => { const x = ty[p.id] || {}, k = TACTS.find(q => q.id === x.a); if (k) lines.push(`🛞 ${L === "pt" ? p.pt : p.en}: ${L === "pt" ? k.pt : k.en}${x.d ? " – " + x.d : ""}`); });
+      if (ty.align) lines.push("🛞 " + tt("alignment")); if (ty.balance) lines.push("🛞 " + tt("balancing"));
     }
     if (f.remarks) { lines.push(""); lines.push(f.remarks); }
     return lines.join("\n");

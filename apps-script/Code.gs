@@ -207,6 +207,12 @@ function ensureHeaders_(sh, obj) {
 }
 
 // Writes an object as a new row, matching by column header.
+/** Tyre lines from a supervisor service record: "Tyre Front left: New – 265/65R17 Bridgestone". */
+function tyreLines_(s) {
+  return Object.keys(s).filter(function (k) { return /^Tyre [^–]+$/.test(k) && String(s[k] || "").trim(); })
+    .map(function (k) { const d = String(s[k + " – size & brand"] || "").trim(); return k + ": " + s[k] + (d ? " – " + d : ""); });
+}
+
 function appendRow_(sh, obj) {
   const h = ensureHeaders_(sh, obj);
   const vals = h.map(function (k) { return k in obj ? toCell_(k, obj[k]) : ""; });
@@ -990,7 +996,7 @@ function controllerData_(ss, login) {
     const done = Object.keys(s).filter(function (k) { return k + " – qty & part no." in s && (s[k] === "✓" || String(s[k + " – qty & part no."] || "").trim()); })
       .map(function (k) { const pn = String(s[k + " – qty & part no."] || "").trim(); return k + (pn ? " (" + pn + ")" : ""); });
     work.push({ t: d ? d.getTime() : 0, date: fmtDate_(d), reg: prettyReg_(s["Matrícula"]), type: s["Type of work"], workshop: s["Workshop / mechanic"], km: num_(s["Km"]),
-      total: null, work: done.concat(s["Remarks"] ? [String(s["Remarks"])] : []).join(" · "), by: s["Entered by"] || "", src: "supervisor" });
+      total: null, work: done.concat(tyreLines_(s), ["Wheel alignment", "Wheel balancing"].filter(function (k) { return s[k] === "✓"; }), s["Remarks"] ? [String(s["Remarks"])] : []).join(" · "), by: s["Entered by"] || "", src: "supervisor" });
   });
   work.sort(function (a, b) { return b.t - a.t; });
   const recent = work.slice(0, 25);
@@ -1175,7 +1181,7 @@ function accountsData_(ss) {
   sr.rows.forEach(function (r) {
     const sid = String(r["Submission ID"] || ""); if (!sid || !normReg_(r["Matrícula"]) || linked["SR-" + sid]) return;
     const parts = sr.h.filter(function (k) { return r[k] === "✓" && !/–/.test(k); })
-      .map(function (k) { const pn = r[k + " – qty & part no."]; return k + (pn ? " (" + pn + ")" : ""); });
+      .map(function (k) { const pn = r[k + " – qty & part no."]; return k + (pn ? " (" + pn + ")" : ""); }).concat(tyreLines_(r));
     jobs.push({ id: "SR-" + sid, date: isoDate_(asDate_(r["Date"])), reg: prettyReg_(r["Matrícula"]), make: r["Vehicle"] || make[normReg_(r["Matrícula"])] || "",
       site: siteOf(r["Matrícula"]), type: r["Type of work"] || "Service", km: n(r["Km"]), workshop: r["Workshop / mechanic"] || "",
       work: String(r["Remarks"] || ""), parts: parts.join("\n"), partsCost: null, labour: null, other: null, total: null,
@@ -1227,7 +1233,7 @@ function saveJobCost_(ss, body) {
     const s = readRow_(sr, sRow), h = headers_(sr);
     const fr = table_(ss, "Fleet").rows.filter(function (f) { return normReg_(f["Matrícula"]) === normReg_(s["Matrícula"]); })[0];
     const parts = h.filter(function (k) { return s[k] === "✓" && !/–/.test(k); })
-      .map(function (k) { const pn = s[k + " – qty & part no."]; return k + (pn ? " (" + pn + ")" : ""); });
+      .map(function (k) { const pn = s[k + " – qty & part no."]; return k + (pn ? " (" + pn + ")" : ""); }).concat(tyreLines_(s));
     appendRow_(wl, { "Received": now, "Work ID": body.id, "Date": s["Date"], "Matrícula": prettyReg_(s["Matrícula"]),
       "Vehicle": fr ? fr["Make"] : (s["Vehicle"] || ""), "Site": fr ? String(fr["Site"] || "").trim() : "", "Type": s["Type of work"] || "Service",
       "Km": s["Km"] || "", "Workshop": s["Workshop / mechanic"] || "", "Work done": s["Remarks"] || "", "Parts": parts.join("\n"),

@@ -115,6 +115,19 @@ window.CHECK_ITEMS = [
     gpt: "Algum ruído incomum ao conduzir, principalmente em lombas ou travagens bruscas? Se sim, de onde vem – trás, frente, lado do condutor? (Sim = ruído ouvido)" }
 ];
 
+window.TYRE_POSITIONS = [
+  { id: "fl", en: "Front left", pt: "Frente esquerda" },
+  { id: "fr", en: "Front right", pt: "Frente direita" },
+  { id: "rl", en: "Rear left", pt: "Trás esquerda" },
+  { id: "rr", en: "Rear right", pt: "Trás direita" },
+  { id: "spare", en: "Spare", pt: "Sobressalente" }
+];
+window.TYRE_ACTIONS = [
+  { id: "new", en: "New", pt: "Novo" },
+  { id: "repaired", en: "Repaired", pt: "Reparado" },
+  { id: "rotated", en: "Moved", pt: "Trocado de posição" }
+];
+
 window.SERVICE_PARTS = [
   { id: "oil_filter", en: "Oil filter", pt: "Filtro de óleo" },
   { id: "fuel_filter", en: "Fuel filter", pt: "Filtro de combustível" },
@@ -199,6 +212,8 @@ window.T = {
     done: "Done",
     part: "Part", replaced: "Done", qtyPart: "Qty & part number",
     serviceIntro: "Tick each part replaced or checked, and add quantity and part number.",
+    tyres: "Tyres", tyresIntro: "For each tyre, choose what was done and write the size and brand.", tyreDetails: "Size, brand (e.g. 265/65R17 Bridgestone)",
+    alignment: "Wheel alignment", balancing: "Wheel balancing", addTyres: "🛞 Tyres were also changed", mTyres: "Tyres – choose what was done to at least one tyre",
     jobType: "Type of work", jobTypeHelp: "Only Service (or Service + repair) restarts the service schedule. Repairs, tyres and bodywork do not.",
     workshop: "Workshop / mechanic",
     discard: "Discard this form?",
@@ -283,6 +298,8 @@ window.T = {
     done: "Concluir",
     part: "Peça", replaced: "Feito", qtyPart: "Qtd. e nº da peça",
     serviceIntro: "Marque cada peça substituída ou verificada e indique a quantidade e o número da peça.",
+    tyres: "Pneus", tyresIntro: "Para cada pneu, escolha o que foi feito e escreva a medida e a marca.", tyreDetails: "Medida, marca (ex. 265/65R17 Bridgestone)",
+    alignment: "Alinhamento", balancing: "Calibragem das rodas", addTyres: "🛞 Também foram trocados pneus", mTyres: "Pneus – escolha o que foi feito em pelo menos um pneu",
     jobType: "Tipo de trabalho", jobTypeHelp: "Só a Revisão (ou Revisão + reparação) reinicia o plano de revisões. Reparações, pneus e chaparia não.",
     workshop: "Oficina / mecânico",
     discard: "Descartar este formulário?",

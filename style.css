@@ -121,3 +121,13 @@ h2{text-shadow:0 1px 0 rgba(255,240,200,.45)}
 .item.start .subq{font-weight:600;font-size:15px;margin-top:12px}
 .nostart-note{background:#fff8e6;border:1px solid #f0d9a6;border-radius:var(--r);padding:10px 12px;margin:0 0 10px;font-size:14px;color:var(--ink)}
 .seg.wrap{flex-wrap:wrap}.seg.wrap button{flex:1 1 30%}.seg.err{outline:2px solid var(--bad);outline-offset:3px;border-radius:10px}
+
+/* tyres on the service record */
+.tyre{display:grid;gap:8px;padding:10px 0;border-top:1px solid var(--line)}
+.tyre:first-of-type{border-top:0}
+.tyre .seg button{padding:10px 6px;font-size:14px}
+.tyre .pn{width:100%}
+.tyre-x{display:flex;gap:18px;flex-wrap:wrap;padding:12px 0 4px;border-top:1px solid var(--line)}
+.tyre-x label{display:flex;align-items:center;gap:8px;font-weight:600}
+.tyre-x input{width:22px;height:22px}
+#tyreCard.err{outline:2px solid var(--bad);outline-offset:3px}
