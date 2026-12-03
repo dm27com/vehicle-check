@@ -1903,9 +1903,12 @@ function tab5Html_(ss, state, sites, title, year, onlyReg) {
   table_(ss, "Work Log").rows.forEach(function (w) {
     costed[String(w["Work ID"])] = 1;
     if (withParts[String(w["Work ID"])]) return;
-    String(w["Parts"] || "").split("\n").map(function (x) { return x.trim(); }).filter(function (x) { return x && !/^no parts/i.test(x); }).forEach(function (line) {
+    const pc = num_(w["Parts cost"]);
+    String(w["Parts"] || "").split("\n").map(function (x) { return x.trim(); }).filter(function (x) { return x && !/^no parts/i.test(x); }).forEach(function (line, i) {
       const m = line.match(/^(.+?)\s+[–-]\s+(.+)$/);
-      add(w["Matrícula"], { d: asDate_(w["Date"]), part: m ? m[1] : line, detail: m ? m[2] : "", where: w["Workshop"], cost: null, src: "Workshop report" });
+      // the job's parts cost is one figure for all its lines – show it once, on the first line
+      add(w["Matrícula"], { d: asDate_(w["Date"]), part: m ? m[1] : line, detail: m ? m[2] : "", where: w["Workshop"], cost: i === 0 && pc ? pc : null, jobCost: i === 0 && !!pc, costedJob: !!pc,
+        src: /^SR-/.test(String(w["Work ID"])) ? "Supervisor app" : "Workshop report" });
     });
   });
   // 3) supervisor-app service reports not yet in the Work Log
@@ -1916,24 +1919,44 @@ function tab5Html_(ss, state, sites, title, year, onlyReg) {
       const pn = String(s[k + " – qty & part no."] || "").trim();
       if (s[k] === "✓" || (s[k] !== "X" && pn)) add(s["Matrícula"], { d: asDate_(s["Date"]), part: k, detail: pn, where: s["Workshop / mechanic"], cost: null, src: "Supervisor app" });
     });
+    tyreLines_(s).forEach(function (l) {
+      const m = l.match(/^(Tyre [^:]+): (.*)$/);
+      add(s["Matrícula"], { d: asDate_(s["Date"]), part: m ? m[1] : l, detail: m ? m[2] : "", where: s["Workshop / mechanic"], cost: null, src: "Supervisor app" });
+    });
   });
-  let total = 0, count = 0, body = "", lastSite = null;
+  const cur = esc_(state.set["Currency"] || "MZN");
+  let total = 0, count = 0, uncosted = 0, body = "", lastSite = null, siteTot = null;
+  const sumRow = function (label, s, bg) {
+    return '<tr style="background:' + bg + ';font-weight:bold"><td colspan="5">' + label + ' <span class="sm" style="font-weight:normal">' + s.n + " line" + (s.n === 1 ? "" : "s") +
+      (s.un ? " · " + s.un + " not yet costed" : "") + '</span></td><td class="n">' + fmtNum_(s.cost) + "</td></tr>";
+  };
+  const closeSite = function () { if (siteTot) body += sumRow("Total " + esc_(siteTot.name), siteTot, "#d6e2ee"); };
   vs.forEach(function (v) {
     const b = byReg[normReg_(v.reg)];
     b.lines.sort(function (a, c) { return (a.d || 0) - (c.d || 0); });
     if (!b.lines.length) return;
-    if (v.site !== lastSite) { body += '<tr><td colspan="6" style="background:#0b3d5c;color:#fff;font-weight:bold;font-size:9pt">' + esc_(v.site) + "</td></tr>"; lastSite = v.site; }
+    if (v.site !== lastSite) {
+      closeSite(); siteTot = { name: v.site, n: 0, un: 0, cost: 0 };
+      body += '<tr><td colspan="6" style="background:#0b3d5c;color:#fff;font-weight:bold;font-size:9pt">' + esc_(v.site) + "</td></tr>"; lastSite = v.site;
+    }
     body += '<tr><td colspan="6" style="background:#e8eef4;font-weight:bold">' + esc_(v.reg) + ' <span class="sm">' + esc_(v.make) + " · " + b.lines.length + " part line" + (b.lines.length > 1 ? "s" : "") + "</span></td></tr>";
+    const vt = { n: 0, un: 0, cost: 0 };
     b.lines.forEach(function (l) {
-      count++; if (l.cost) total += l.cost;
+      vt.n++; if (l.cost) vt.cost += l.cost; else if (!l.costedJob) vt.un++;
       body += "<tr><td style=\"white-space:nowrap\">" + (l.d ? d2_(l.d) : "") + "</td><td>" + esc_(l.part) + "</td><td>" + esc_(l.detail) + "</td><td>" + esc_(l.where || "") +
-        '</td><td class="sm">' + esc_(l.src) + '</td><td class="n">' + (l.cost ? fmtNum_(l.cost) : "") + "</td></tr>";
+        '</td><td class="sm">' + esc_(l.src) + '</td><td class="n">' + (l.cost ? fmtNum_(l.cost) + (l.jobCost ? ' <span class="sm">job parts</span>' : "") : "") + "</td></tr>";
     });
+    body += sumRow("Total " + esc_(v.reg), vt, "#f2f5f8");
+    count += vt.n; uncosted += vt.un; total += vt.cost;
+    siteTot.n += vt.n; siteTot.un += vt.un; siteTot.cost += vt.cost;
   });
-  return pageHead_("Parts used" + (y ? " " + y : "") + " – " + title, count + " part lines · by depot, then vehicle · Tab 5", ss) +
-    "<table><tr><th>Date</th><th>Part</th><th>Qty / part no.</th><th>Workshop</th><th>From</th><th class=n>Cost " + esc_(state.set["Currency"] || "MZN") + "</th></tr>" +
+  closeSite();
+  if (body) body += '<tr style="background:#0b3d5c;color:#fff;font-weight:bold"><td colspan="5">GRAND TOTAL <span style="font-weight:normal">' + count + " part line" + (count === 1 ? "" : "s") +
+    (uncosted ? " · " + uncosted + " not yet costed" : "") + '</span></td><td class="n">' + fmtNum_(total) + " " + cur + "</td></tr>";
+  return pageHead_("Parts used" + (y ? " " + y : "") + " – " + title, count + " part lines · total " + fmtNum_(total) + " " + cur + " · by depot, then vehicle · Tab 5", ss) +
+    "<table><tr><th>Date</th><th>Part</th><th>Qty / part no.</th><th>Workshop</th><th>From</th><th class=n>Cost " + cur + "</th></tr>" +
     (body || '<tr><td colspan="6" class="grey">No parts recorded' + (y ? " in " + y : "") + "</td></tr>") + "</table>" +
-    (total ? '<div class="key">Costed parts total: ' + fmtNum_(total) + " " + esc_(state.set["Currency"] || "MZN") + ". Parts from workshop reports and the supervisor app have no price until accounts enter the job cost.</div>" : "");
+    (uncosted ? '<div class="key">Totals include only parts with a price. Lines "not yet costed" (from workshop reports and the supervisor app) get a price when accounts enter the job cost; for workshop jobs the parts cost is one figure for the whole job, shown on its first line.</div>' : "");
 }
 
 /** Does this job restart the service schedule? Only "Service" or "Service + Repair" – never Repair, Tyres, Bodywork…
