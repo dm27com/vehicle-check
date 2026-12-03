@@ -146,6 +146,8 @@ function doPost(e) {
     }
     // Email the fleet controller (never stops the report being saved)
     try { notifyController_(ss, body, row, !!old, folder, byRef); } catch (mailErr) { console.warn("controller email failed: " + mailErr); }
+    // WhatsApp the controller for every new vehicle check (never stops the report being saved)
+    if (body.sheet === "Checklists" && !old) { try { whatsappCheck_(ss, body, row); } catch (waErr) { console.warn("whatsapp failed: " + waErr); } }
     // keep the Fleet tab's km / service figures current (never stops the report being saved)
     try { writeFleet_(ss, fleetState_(ss), true); } catch (fleetErr) { console.warn("fleet refresh failed: " + fleetErr); }
     return json_({ ok: true });
@@ -370,6 +372,8 @@ function onOpen() {
     .addItem("Send a daily summary preview to me only", "dailySummaryPreview")
     .addItem("Start the daily summary (every day 06:00)", "startDailySummary")
     .addItem("Stop the daily summary", "stopDailySummary")
+    .addSeparator()
+    .addItem("Send a test WhatsApp", "testWhatsApp")
     .addSeparator()
     .addItem("Run setup again", "setup")
     .addToUi();
@@ -1433,6 +1437,56 @@ function ensureSetting_(ss, name, value, help) {
   st.appendRow([name, value, help]);
   st.getRange(st.getLastRow(), 3).setWrap(true).setFontColor("#5d6b7a");
   return String(value || "").trim();
+}
+
+// ---------------------------------------------------------------- WhatsApp alert (CallMeBot)
+const WA_TO_SETTING = "WhatsApp alerts to", WA_KEY_SETTING = "WhatsApp API key (CallMeBot)";
+/** Numbers and CallMeBot keys from Settings, matched in order: "+258823137210, +33…" and "123456, 789012". */
+function waTargets_(ss) {
+  const to = ensureSetting_(ss, WA_TO_SETTING, "",
+    "Gets a WhatsApp for every new vehicle check. Number with country code, e.g. +258823137210. Several allowed, separated by commas. Leave blank to switch off.");
+  const keys = ensureSetting_(ss, WA_KEY_SETTING, "",
+    "One CallMeBot key per number above, same order. To get one: on that phone, add +34 644 66 32 62 to contacts and send it the WhatsApp “I allow callmebot to send me messages”. The reply holds the key.");
+  const nums = String(to).split(/[,;]+/).map(function (x) { return x.replace(/[^\d+]/g, ""); }).filter(String);
+  const ks = String(keys).split(/[,;\s]+/).filter(String);
+  return nums.map(function (n, i) { return { phone: n, key: ks[i] || "" }; }).filter(function (t) { return t.key; });
+}
+function whatsappSend_(t, text) {
+  const url = "https://api.callmebot.com/whatsapp.php?phone=" + encodeURIComponent(t.phone) + "&apikey=" + encodeURIComponent(t.key) + "&text=" + encodeURIComponent(text);
+  const r = UrlFetchApp.fetch(url, { muteHttpExceptions: true, followRedirects: true });
+  if (r.getResponseCode() >= 300) console.warn("CallMeBot " + r.getResponseCode() + ": " + r.getContentText().slice(0, 200));
+  return r.getResponseCode();
+}
+function whatsappCheck_(ss, body, row) {
+  const targets = waTargets_(ss);
+  if (!targets.length) return;
+  const tz = ss.getSpreadsheetTimeZone(), dt = asDate_(row["Date"]);
+  const reg = String(row["Matrícula"] || ""), problems = (body.defects || []).map(function (x) { return x.row; });
+  const noStart = row["Vehicle starts"] === "No";
+  const lines = [
+    (noStart ? "⛔" : problems.length ? "⚠️" : "✅") + " *Vehicle check – " + reg + "*",
+    [row["Vehicle"], row["Department"]].filter(String).join(" · "),
+    [typeTxt_(row, "Check type"), dt ? Utilities.formatDate(dt, tz, "dd/MM/yyyy") : "", row["Km"] !== "" && row["Km"] !== undefined ? fmtNum_(row["Km"]) + " km" : ""].filter(String).join(" · "),
+    "By: " + [row["Inspector"], row["Second person (lights)"]].filter(String).join(" / ")
+  ];
+  if (noStart) lines.push("*WILL NOT START*");
+  if (problems.length) {
+    lines.push("*" + problems.length + " problem" + (problems.length > 1 ? "s" : "") + ":*");
+    problems.slice(0, 12).forEach(function (p) { lines.push("• " + p["Item"] + ": " + p["Problem"]); });
+    if (problems.length > 12) lines.push("… and " + (problems.length - 12) + " more");
+  } else lines.push("All OK");
+  if (row["Warnings"]) lines.push("Note: " + row["Warnings"]);
+  if (row["Remarks"]) lines.push("Remarks: " + String(row["Remarks"]).slice(0, 300));
+  lines.push(CONTROLLER_PAGE_URL + "#vehicle/" + encodeURIComponent(normReg_(reg)));
+  const text = lines.filter(String).join("\n");
+  targets.forEach(function (t) { whatsappSend_(t, text); });
+}
+/** Menu: send a test WhatsApp to every number set up in Settings. */
+function testWhatsApp() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet(), targets = waTargets_(ss);
+  const res = targets.map(function (t) { return t.phone + " → " + whatsappSend_(t, "✅ DM27 Fleet test – WhatsApp alerts for vehicle checks are working."); });
+  try { SpreadsheetApp.getUi().alert(res.length ? "Test sent:\n" + res.join("\n") + "\n\n(200 = accepted by CallMeBot)" : "No WhatsApp number with a key yet – fill in “" + WA_TO_SETTING + "” and “" + WA_KEY_SETTING + "” on the Settings tab."); } catch (e) {}
+  return res;
 }
 
 function notifyController_(ss, body, row, isEdit, folder, byRef) {
