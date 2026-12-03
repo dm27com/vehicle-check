@@ -275,7 +275,7 @@
       const j = await (await fetch(q(params), { redirect: "follow" })).json();
       if (ticket !== REP.ticket) return;            // a newer choice was made while this one was loading
       if (!j.ok) throw new Error(j.error);
-      REP.html = j.html; const f = $("#rframe"); f.srcdoc = j.html; f.classList.remove("hidden"); $("#rmsg").classList.add("hidden");
+      REP.html = j.html; REP.name = j.name || ""; const f = $("#rframe"); f.srcdoc = j.html; f.classList.remove("hidden"); $("#rmsg").classList.add("hidden");
       f.onload = () => { try { f.style.height = (f.contentDocument.documentElement.scrollHeight + 30) + "px"; } catch (e) {} };
     } catch (e) { if (ticket === REP.ticket) $("#rmsg").innerHTML = '<span class="err">Could not build the page: ' + esc(e.message) + "</span>"; }
   }
@@ -363,7 +363,11 @@
       load().catch(() => {});
     } catch (e) { alert("Could not save: " + e.message); b.disabled = false; b.textContent = "💾 Save changes"; }
   }
-  $("#rprint").addEventListener("click", () => { const f = $("#rframe"); if (!f.classList.contains("hidden")) f.contentWindow.print(); });
+  $("#rprint").addEventListener("click", () => {
+    const f = $("#rframe"); if (f.classList.contains("hidden")) return;
+    const old = document.title; if (REP.name) document.title = REP.name;     // "Save as PDF" uses this as the file name
+    f.contentWindow.print(); setTimeout(() => { document.title = old; }, 1000);
+  });
   $("#rpdf").addEventListener("click", async () => {
     if (!REP.q) return; const b = $("#rpdf"); b.disabled = true; b.textContent = "Making PDF…";
     try {

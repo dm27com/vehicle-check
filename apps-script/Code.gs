@@ -1718,7 +1718,7 @@ function reportDoc_(ss, tabs, sites, title, landscape) {
   });
   return { state: state, html: wrapDoc_(parts.join(""), landscape) };
 }
-function wrapDoc_(body, landscape) { return "<!DOCTYPE html><html><head><meta charset=\"utf-8\">" + pageCss_(landscape) + "</head><body>" + body + "</body></html>"; }
+function wrapDoc_(body, landscape, title) { return "<!DOCTYPE html><html><head><meta charset=\"utf-8\">" + (title ? "<title>" + esc_(title) + "</title>" : "") + pageCss_(landscape) + "</head><body>" + body + "</body></html>"; }
 function pdfOf_(html, name) { return Utilities.newBlob(html, "text/html", name + ".html").getAs("application/pdf").setName(name + ".pdf"); }
 
 /** GET ?action=report|checksheet|vchecks|ledger – printable pages for the controller and accounts pages. */
@@ -1726,9 +1726,12 @@ function printables_(ss, p) {
   const login = loginFor_(ss, p.ckey || p.akey);
   if (!login) return { ok: false, error: "bad key" };
   const wantPdf = p.format === "pdf";
+  const tz = ss.getSpreadsheetTimeZone(), iso = function (d) { return Utilities.formatDate(d || new Date(), tz, "yyyy-MM-dd"); };
+  // file name / page title: registration first (when the report is for one vehicle), then what it is, then the date
   const out = function (html, name, landscape) {
-    const doc = wrapDoc_(html, landscape);
-    return wantPdf ? { ok: true, name: name + ".pdf", pdf: Utilities.base64Encode(pdfOf_(doc, name).getBytes()) } : { ok: true, html: doc };
+    name = String(name).replace(/[\\/:*?"<>|]+/g, "-").replace(/\s+/g, " ").trim();
+    const doc = wrapDoc_(html, landscape, name);
+    return wantPdf ? { ok: true, name: name + ".pdf", pdf: Utilities.base64Encode(pdfOf_(doc, name).getBytes()) } : { ok: true, html: doc, name: name };
   };
   if (p.action === "report") {
     const tab = Number(p.tab) || 1;
@@ -1741,7 +1744,9 @@ function printables_(ss, p) {
     const state = enrichState_(ss, fleetState_(ss));
     const html = tab === 1 ? tab1Html_(ss, state, sites, title) : tab === 2 ? tab2Html_(ss, state, sites, title)
       : tab === 5 ? tab5Html_(ss, state, sites, title, p.year, p.reg) : tab3Html_(ss, state, sites, title);
-    return out(html, (tab === 5 ? "Parts used " + (p.year || "") + " – " : "Tab " + tab + " – ") + title, tab === 3);
+    const what = ["", "Vehicles & documents", "Service status", "Service record", "", "Parts used" + (p.year ? " " + p.year : "")][tab] || "Tab " + tab;
+    const v1 = tab === 5 && p.reg ? state.byReg[normReg_(p.reg)] : null;
+    return out(html, (v1 ? v1.reg + " - " + what : what + " - " + title) + " - " + iso(), tab === 3);
   }
   const vehOk = function (reg) {
     const v = fleetState_(ss).byReg[normReg_(reg)];
@@ -1750,7 +1755,7 @@ function printables_(ss, p) {
   if (p.action === "checksheet") {
     const c = table_(ss, "Checklists").rows.filter(function (r) { return String(r["Submission ID"]) === String(p.id); })[0];
     if (!c || !(login.all || vehOk(c["Matrícula"]))) return { ok: false, error: "not found" };
-    return out(checkSheetHtml_(ss, p.id), "Driver check " + prettyReg_(c["Matrícula"]) + " " + d2_(asDate_(c["Date"])).replace(/\//g, "-"), false);
+    return out(checkSheetHtml_(ss, p.id), prettyReg_(c["Matrícula"]) + " - Driver check - " + iso(asDate_(c["Date"]) || asDate_(c["Received"])), false);
   }
   if (p.action === "checkrow") {
     const t = table_(ss, "Checklists"), c = t.rows.filter(function (r) { return String(r["Submission ID"]) === String(p.id); })[0];
@@ -1759,7 +1764,6 @@ function printables_(ss, p) {
   }
   if (p.action === "vchecks") {
     if (!vehOk(p.reg)) return { ok: false, error: "not found" };
-    const tz = ss.getSpreadsheetTimeZone();
     const list = table_(ss, "Checklists").rows.filter(function (c) { return normReg_(c["Matrícula"]) === normReg_(p.reg); }).map(function (c) {
       const rec = c["Received"] instanceof Date ? c["Received"] : asDate_(c["Date"]);
       return { id: String(c["Submission ID"]), t: rec ? rec.getTime() : 0, date: fmtDate_(asDate_(c["Date"])), received: rec ? Utilities.formatDate(rec, tz, "dd MMM yyyy HH:mm") : "",
@@ -1771,7 +1775,7 @@ function printables_(ss, p) {
   if (p.action === "ledger") {
     if (!vehOk(p.reg)) return { ok: false, error: "not found" };
     const h = ledgerHtml_(ss, p.reg, p.year);
-    return h ? out(h, "Costs " + (p.year || new Date().getFullYear()) + " " + prettyReg_(p.reg), false) : { ok: false, error: "not found" };
+    return h ? out(h, prettyReg_(p.reg) + " - Costs " + (p.year || new Date().getFullYear()) + " - " + iso(), false) : { ok: false, error: "not found" };
   }
   return { ok: false, error: "unknown action" };
 }
