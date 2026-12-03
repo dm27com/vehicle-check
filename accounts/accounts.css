@@ -38,3 +38,13 @@ a.inv{white-space:nowrap}
 .summary div.warnbox{background:#fff1d6}.summary div.warnbox b{color:#8a5a00}
 .datetext.ph{color:var(--muted)}
 .period .datebox{display:inline-block;min-width:150px}
+
+/* 2027 look */
+.badge{background:var(--accent);color:var(--navy);border-radius:999px}
+.site-h{background:var(--navy);border-radius:12px}
+.period .q{background:#fff;border:1px solid #cbd5e1;border-radius:999px}
+.period .q.on{background:var(--navy);border-color:var(--navy)}
+.jobs{border-left-color:var(--accent)}
+dialog{border-radius:20px}dialog::backdrop{background:rgba(1,20,57,.5)}
+.jobinfo{background:#f8fafc;border:1px solid var(--line);border-radius:12px}
+.tag{border-radius:999px}

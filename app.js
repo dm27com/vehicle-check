@@ -278,16 +278,20 @@
     view.classList.add("is-home");
     const hist = history.list().slice(0, 8);
     view.innerHTML = `<div class="home">
-      <div class="logo-top"><img src="${BASE}icons/lbh-logo.png" alt="LBH Group"></div>
-      <div class="logo-dm27f"><img src="${BASE}icons/dm27fleet-panel.webp" alt="DM27 Fleet"></div>
-      <button class="bigbtn" data-go="check"><span class="ico"><img src="${BASE}icons/vehicle.png" alt=""></span><span><b>${t("newCheck")}</b><small>${t("newCheckSub")}</small></span></button>
+      <div class="hhero${BASE ? " sup" : ""}">
+        <div class="hh-top"><img class="dm" src="${BASE}icons/dm27fleet-panel.webp" alt="DM27 Fleet"><span class="chip"><img src="${BASE}icons/lbh-logo.png" alt="LBH Group"></span></div>
+        <div class="hh-eye">${MODE === "supervisor" ? t("heroEyeSup") : t("heroEye")}</div>
+        <h1>${MODE === "supervisor" ? t("heroTitleSup") : t("heroTitle")}</h1>
+        <p>${MODE === "supervisor" ? t("heroSubSup") : t("heroSub")}</p>
+      </div>
+      <button class="bigbtn main" data-go="check"><span class="ico"><img src="${BASE}icons/vehicle.png" alt=""></span><span><b>${t("newCheck")}</b><small>${t("newCheckSub")}</small></span></button>
       ${MODE === "supervisor" ? `<button class="bigbtn" data-go="service"><span class="ico">🔧</span><span><b>${t("newService")}</b><small>${t("newServiceSub")}</small></span></button>` : ""}
       <div class="card pending" id="pendingBox"><div><div class="n">0</div><div class="lbl"></div></div><button class="btn sec">${t("sendNow")}</button></div>
       ${hist.length ? `<h2>${t("recent")}</h2><div class="card list">${hist.map(h => `
         <div class="row"><span><b>${esc(h.label)}</b><br><small>${esc(h.date)} · ${h.type === "service" ? "🔧" : "🚐"}${h.defects ? ` · <span style="color:var(--bad)">${t("defectsFound", { n: h.defects })}</span>` : ""}</small></span>
         <span class="rowend"><span class="tag ${h.status === "sent" ? "ok" : "q"}">${h.status === "sent" ? t("sent") : t("notSent")}</span>${h.edits ? `<small class="edited">${t("edited")}</small>` : ""}
         ${canEdit(h) ? `<button class="editbtn" data-edit="${esc(h.id)}">✏️ ${t("edit")}</button>` : ""}</span></div>`).join("")}</div>` : ""}
-      <div class="logo-foot"><img src="${BASE}icons/logo.png" alt="DM27"></div></div>`;
+      <div class="logo-foot">DM27 Fleet · dm27.com</div></div>`;
     $$("[data-go]").forEach(b => b.onclick = () => { location.hash = "#/" + b.dataset.go; });
     $("#pendingBox button").onclick = () => sync(true);
     $$("[data-edit]").forEach(b => b.onclick = () => startEdit(b.dataset.edit));

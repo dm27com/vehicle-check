@@ -119,3 +119,50 @@ select.fault{background-color:#fdeaea;border-color:#e8a5a5}
 .cenotes textarea{border:2px solid #0b3d5c}
 .cebar{display:flex;gap:10px;justify-content:flex-end;margin-top:14px;position:sticky;bottom:0;background:#fff;padding:10px 0}
 @media print{header.top,#tab-reports .rbar,#r4pick{display:none}}
+
+/* =========================================================
+   2027 look – matches dm27.com/fleet (navy, white cards, gold accent)
+   ========================================================= */
+:root{--navy:#011439;--navy2:#0a2350;--accent:#f5a623;--accent2:#ffbf3c;--bg:#f4f6fa;--ink:#0f172a;--muted:#64748b;--line:#e2e8f0;
+  --ok:#16a34a;--okbg:#e7f6ec;--bad:#dc2626;--badbg:#fdecec;--warn:#b45309;--warnbg:#fff4e0;
+  --shadow:0 1px 2px rgba(15,23,42,.04),0 8px 24px -14px rgba(15,23,42,.25)}
+html,body{font-family:"Inter",ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+.top{background:rgba(1,20,57,.96);backdrop-filter:saturate(160%) blur(12px);-webkit-backdrop-filter:saturate(160%) blur(12px);padding:10px 26px;min-height:68px}
+.logo{height:46px;border-radius:8px}
+.brand strong{font-weight:800;letter-spacing:-.01em}.brand span{color:#cbd5e1;opacity:1}
+nav button,.ghost{opacity:1;color:#e2e8f0;border-radius:999px;font-weight:500;padding:8px 14px}
+nav button:hover,.ghost:hover{background:rgba(255,255,255,.1);color:#fff}
+nav button.on{background:var(--accent);color:var(--navy);font-weight:700}
+.ghost{border:1px solid rgba(255,255,255,.35)}
+main{max-width:1240px;padding:24px 26px 70px}
+.card{border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow);padding:20px 22px}
+h2{font-size:12px;font-weight:800;letter-spacing:.12em;color:#b7791f;display:flex;align-items:center;gap:8px}
+h2::before{content:"";width:18px;height:2px;background:currentColor;border-radius:2px;flex:none}
+.vtitle h2{font-size:28px;letter-spacing:-.02em;color:var(--navy);text-transform:none}
+.vtitle h2::before,.bar h2.small::before,#cedit h2::before{display:none}
+label{color:#475569}
+input,select,textarea{border:1px solid #cbd5e1;border-radius:10px;padding:9px 11px}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--navy2);box-shadow:0 0 0 3px rgba(10,35,80,.12)}
+.btn{border-radius:999px;padding:10px 20px;font-weight:700;transition:transform .15s,background .15s}
+.btn:hover:not(:disabled){transform:translateY(-1px);background:var(--navy2)}
+.btn.sec{background:#fff;color:var(--navy);border:1px solid #cbd5e1}.btn.sec:hover:not(:disabled){background:#f1f5f9}
+.btn.x{border:0}
+.actions{background:linear-gradient(180deg,rgba(244,246,250,0),var(--bg) 30%)}
+.list th{font-size:11px;text-transform:uppercase;letter-spacing:.08em;background:#f8fafc;border-bottom:1px solid var(--line)}
+.list td{border-bottom:1px solid #eef2f7}
+.list tbody tr:hover{background:#f8fafc}
+.list tbody tr.site-start td{border-top:3px solid var(--navy)}
+.pill,.tag{border-radius:999px}
+.summary div,.facts div,.out,.info,.exps span{background:#f8fafc;border:1px solid var(--line);border-radius:12px}
+.facts b{color:var(--navy)}
+.startban,.opline{border-radius:16px;border-width:1px}
+.chk{border-radius:14px;border:1px solid var(--line);border-left:5px solid var(--ok);box-shadow:0 1px 2px rgba(15,23,42,.04)}
+.chk:hover{background:#f8fafc}
+.seg button{border:1px solid #cbd5e1;border-radius:999px;color:var(--navy);padding:7px 14px}
+.seg button.on{background:var(--navy);border-color:var(--navy);color:#fff}
+.rview{background:#e8edf4;border-radius:14px}#rframe{border-radius:6px}
+.r4c{border-radius:12px;border:1px solid var(--line);border-left:5px solid var(--ok)}.r4c.on{outline:2px solid var(--navy)}
+#cedit h3{color:var(--navy);border-bottom:1px solid var(--line)}
+.cenotes textarea{border:2px solid var(--navy)}
+.toast{background:#0f172a;border-radius:999px}
+.count{border-radius:999px}

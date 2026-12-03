@@ -106,18 +106,6 @@ select{appearance:auto;min-height:46px}
 .list .rowend{display:flex;flex-direction:column;align-items:flex-end;gap:6px}
 .editbtn{border:1.5px solid var(--navy2);background:#fff;color:var(--navy2);border-radius:8px;padding:5px 10px;font:inherit;font-size:13px;font-weight:600;cursor:pointer}
 .edited{font-size:11px;color:var(--muted)}
-.progress small,.linkbtn,.donemsg{color:var(--onbg)}
-.done h1{color:var(--onbg)}
-.card,.item,.bigbtn{box-shadow:0 1px 4px rgba(60,40,0,.25)}
-/* Metallic gold sheen sampled from the DM27 lettering (fixed layer, so it also works on iPhone) */
-body{background:transparent}
-body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
-  background:
-    radial-gradient(ellipse 70% 38% at 28% 14%, rgba(253,242,204,.75), rgba(253,242,204,0) 70%),
-    radial-gradient(ellipse 60% 30% at 78% 72%, rgba(252,229,173,.55), rgba(252,229,173,0) 70%),
-    linear-gradient(118deg, #b57636 0%, #d89e51 14%, #f0be6e 24%, #fce5ad 31%, #f0be6e 38%, #c98a42 50%,
-      #b57636 57%, #d89e51 66%, #fad58b 76%, #fdf2cc 81%, #f0be6e 87%, #c98a42 100%);}
-h2{text-shadow:0 1px 0 rgba(255,240,200,.45)}
 .item.start .subq{font-weight:600;font-size:15px;margin-top:12px}
 .nostart-note{background:#fff8e6;border:1px solid #f0d9a6;border-radius:var(--r);padding:10px 12px;margin:0 0 10px;font-size:14px;color:var(--ink)}
 .seg.wrap{flex-wrap:wrap}.seg.wrap button{flex:1 1 30%}.seg.err{outline:2px solid var(--bad);outline-offset:3px;border-radius:10px}
@@ -132,3 +120,72 @@ h2{text-shadow:0 1px 0 rgba(255,240,200,.45)}
 .tyre-x input{width:22px;height:22px}
 #tyreCard.err{outline:2px solid var(--bad);outline-offset:3px}
 [data-seg="checkType"].seg.wrap button{flex:1 1 40%}
+
+/* =========================================================
+   2027 look – matches dm27.com/fleet (navy, white cards, gold accent)
+   ========================================================= */
+:root{
+  --navy:#011439; --navy2:#0a2350; --accent:#f5a623; --accent2:#ffbf3c; --bg:#f4f6fa; --onbg:#0f172a; --ink:#0f172a; --muted:#64748b;
+  --line:#e2e8f0; --ok:#16a34a; --okbg:#e7f6ec; --bad:#dc2626; --badbg:#fdecec; --warn:#b45309; --warnbg:#fff4e0; --r:18px;
+  --shadow:0 1px 2px rgba(15,23,42,.04),0 8px 24px -14px rgba(15,23,42,.25);
+}
+html{background:var(--bg)}
+html,body{font-family:"Inter",ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+body{background:var(--bg)}
+.top{background:rgba(1,20,57,.96);backdrop-filter:saturate(160%) blur(12px);-webkit-backdrop-filter:saturate(160%) blur(12px)}
+.brand strong{font-weight:800;letter-spacing:-.01em}.brand span{color:#cbd5e1;opacity:1}
+.lang{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.45);border-radius:999px;padding:6px 13px;font-weight:700;font-size:13px}
+h2{font-size:12px;font-weight:800;letter-spacing:.12em;color:#b7791f;margin:26px 4px 10px;display:flex;align-items:center;gap:8px;text-shadow:none}
+h2::before{content:"";width:18px;height:2px;background:currentColor;border-radius:2px}
+.card,.item,.bigbtn{border:1px solid var(--line);box-shadow:var(--shadow);border-radius:var(--r)}
+.card{padding:16px}
+.item.isok{border-color:#bfe5cd}.item.isbad{border-color:#f5b5b5;background:#fffafa}
+.btn{border-radius:999px;font-weight:700;padding:12px 20px}
+.btn.sec{background:#eef2f7;color:var(--navy)}
+input,textarea,select{border:1px solid #cbd5e1;border-radius:12px}
+input:focus,textarea:focus,select:focus{outline:none;border-color:var(--navy2);box-shadow:0 0 0 3px rgba(10,35,80,.12)}
+.seg button{border-radius:12px;border:1px solid #cbd5e1}
+.seg button.on{background:var(--navy);border-color:var(--navy)}
+.choice button{border-radius:14px;border:1.5px solid #cbd5e1}
+.svc .tick,.hl button{border:1.5px solid #cbd5e1;border-radius:12px}
+.item .num{background:#eef2ff;color:var(--navy2)}
+.item .guide{background:#f8fafc;border:1px solid var(--line)}
+.addph{border-color:#94a3b8;color:var(--navy2);border-radius:12px}
+.progress{background:rgba(244,246,250,.9);border-radius:0 0 14px 14px}
+.bar{background:#e2e8f0}.bar i{background:linear-gradient(90deg,var(--ok),#22c55e)}
+.progress small,.linkbtn,.donemsg,.done h1{color:var(--onbg)}
+.footer{background:rgba(255,255,255,.9);border-top:1px solid var(--line);backdrop-filter:saturate(160%) blur(12px);-webkit-backdrop-filter:saturate(160%) blur(12px)}
+.footer .btn{background:var(--navy);box-shadow:0 10px 24px -12px rgba(1,20,57,.7)}
+.done .btn{border-radius:999px}
+.toast{background:#0f172a;border-radius:999px}
+.editbtn{border-radius:999px;border:1px solid #cbd5e1}
+.errors{border:1px solid #f5b5b5}
+
+/* home screen */
+main.is-home{padding-top:0}
+.hhero{position:relative;margin:0 -14px 18px;padding:26px 20px 24px;color:#fff;overflow:hidden;background:var(--navy);border-radius:0 0 26px 26px}
+.hhero::before{content:"";position:absolute;inset:0;background:url(icons/hero.webp) center 60%/cover no-repeat}
+.hhero::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(1,20,57,.55) 0%,rgba(1,20,57,.82) 60%,rgba(1,20,57,.96) 100%)}
+.hhero>*{position:relative;z-index:1}
+.hh-top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:28px}
+.hh-top .dm{height:44px;border-radius:9px;display:block}
+.hh-top .chip{background:#fff;border-radius:10px;padding:5px 8px;display:inline-flex}
+.hh-top .chip img{height:28px;display:block}
+.hh-eye{font-size:11px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--accent);display:flex;align-items:center;gap:8px}
+.hh-eye::before{content:"";width:18px;height:2px;background:currentColor}
+.hhero h1{font-size:30px;line-height:1.08;letter-spacing:-.025em;margin:8px 0 6px;font-weight:800}
+.hhero p{margin:0;color:#cbd5e1;font-size:15px}
+.bigbtn{padding:16px;gap:14px;transition:transform .15s}
+.bigbtn:active{transform:scale(.99)}
+.bigbtn .ico{width:56px;height:56px;border-radius:14px;background:#eef2ff;font-size:28px}
+.bigbtn .ico img{width:40px;height:30px}
+.bigbtn b{font-size:17px;letter-spacing:-.01em}
+.bigbtn::after{content:"›";margin-left:auto;font-size:28px;color:#94a3b8;line-height:1}
+.bigbtn.main{background:var(--navy);color:#fff;border-color:var(--navy)}
+.bigbtn.main small{color:#cbd5e1}
+.bigbtn.main .ico{background:var(--accent)}
+.bigbtn.main::after{color:var(--accent)}
+.pending .n{font-size:30px;font-weight:800}
+.logo-foot{padding:28px 10px 6px}
+.logo-foot{font-size:12px;color:#94a3b8;letter-spacing:.04em}
+.pending>div{display:flex;align-items:center;gap:12px}
