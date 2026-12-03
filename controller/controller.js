@@ -325,7 +325,7 @@
     const cls = (k, v) => v === "✓" || (v === "No" && /damage|Noises/i.test(k)) || (v === "Yes" && /^(Vehicle starts|Running well)$/.test(k)) ? "ok"
       : v === "X" || (v === "Yes" && /damage|Noises/i.test(k)) || (v === "No" && /^(Vehicle starts|Running well)$/.test(k)) ? "bad" : "";
     const sel = f => `<div class="ceitem"><span>${esc(f.k)}</span><select data-k="${esc(f.k)}" class="${cls(f.k, f.v)}">${opt(f.type === "tick" ? tick : f.type === "hl" ? hl : yn, f.v)}</select></div>`;
-    const inp = f => f.k === "Check type" ? `<label>${esc(f.k)}<select data-k="${esc(f.k)}">${opt([["Weekly", "Weekly"], ["Before service", "Before service"], ["After service", "After service"]], f.v)}</select></label>` : `<label>${esc(f.k)}<input data-k="${esc(f.k)}" type="${f.type === "date" ? "date" : f.k === "Km" ? "number" : "text"}" value="${esc(f.v)}"></label>`;
+    const inp = f => f.k === "Check type" ? `<label>${esc(f.k)}<select data-k="${esc(f.k)}">${opt([["Weekly", "Weekly"], ["Before service", "Before service"], ["After service", "After service"], ["Other", "Other"]], f.v)}</select></label>` : `<label>${esc(f.k)}<input data-k="${esc(f.k)}" type="${f.type === "date" ? "date" : f.k === "Km" ? "number" : "text"}" value="${esc(f.v)}"></label>`;
     const area = (k, rows) => `<label>${esc(k)}<textarea data-k="${esc(k)}" rows="${rows}">${esc(val(k))}</textarea></label>`;
     const lines = F.filter(f => f.type === "date" || f.type === "line");
     const starts = F.filter(f => /^(Vehicle starts|Running well|Knows why)/.test(f.k));

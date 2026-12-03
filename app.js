@@ -165,7 +165,8 @@
     if (rec.type === "check") {
       const defects = defectsOf(f), warnings = warningsOf(f);
       const row = {
-        "Submission ID": rec.id, "Check type": f.checkType === "preservice" ? "Before service" : f.checkType === "postservice" ? "After service" : "Weekly",
+        "Submission ID": rec.id, "Check type": f.checkType === "preservice" ? "Before service" : f.checkType === "postservice" ? "After service" : f.checkType === "other" ? "Other" : "Weekly",
+        "Check type – other": f.checkType === "other" ? (f.otherWhat || "") : "",
         "Work done": f.checkType === "postservice" ? (f.workDone || "") : "",
         "Date": f.date, "Department": f.department, "Vehicle": f.vehicle, "Matrícula": (f.matricula || "").toUpperCase(),
         "Km": f.km ? Number(f.km) : "", "Next service due": f.nextService,
@@ -203,10 +204,12 @@
     // service record
     const row = {
       "Submission ID": rec.id, "Date": f.date, "Vehicle": f.vehicle, "Matrícula": (f.matricula || "").toUpperCase(),
-      "Km": f.km ? Number(f.km) : "", "Type of work": f.jobType || "", "Workshop / mechanic": f.workshop, "Entered by": f.enteredBy
+      "Km": f.km ? Number(f.km) : "", "Type of work": f.jobType || "", "Type of work – other": f.jobType === "Other" ? (f.otherJob || "") : "",
+      "Workshop / mechanic": f.workshop, "Entered by": f.enteredBy
     };
-    PARTS.forEach(p => { const a = f.parts[p.id] || {}; row[p.en] = a.v === "ok" ? "✓" : a.v === "bad" ? "X" : ""; row[p.en + " – qty & part no."] = a.pn || ""; });
-    const ty = f.tyres || {};
+    const withParts = showParts(f.jobType), withTyres = f.jobType === "Tyres" || tyresAllowed(f.jobType);
+    PARTS.forEach(p => { const a = (withParts && f.parts[p.id]) || {}; row[p.en] = a.v === "ok" ? "✓" : a.v === "bad" ? "X" : ""; row[p.en + " – qty & part no."] = a.pn || ""; });
+    const ty = withTyres ? (f.tyres || {}) : {};
     if (TYRES.some(p => (ty[p.id] || {}).a) || ty.align || ty.balance) {
       TYRES.forEach(p => { const x = ty[p.id] || {}, act = TACTS.find(k => k.id === x.a); row["Tyre " + p.en] = act ? act.en : ""; row["Tyre " + p.en + " – size & brand"] = x.d || ""; });
       row["Wheel alignment"] = ty.align ? "✓" : ""; row["Wheel balancing"] = ty.balance ? "✓" : "";
@@ -332,10 +335,15 @@
       <div id="errBox"></div>
       ${editBanner()}
       <h2>${t("checkType")}</h2>
-      <div class="seg" data-seg="checkType">
+      <div class="seg${MODE === "supervisor" ? " wrap" : ""}" data-seg="checkType">
         <button type="button" data-val="weekly" class="${f.checkType === "weekly" ? "on" : ""}">${t("weekly")}</button>
         <button type="button" data-val="preservice" class="${f.checkType === "preservice" ? "on" : ""}">${t("preService")}</button>
         ${MODE === "supervisor" ? `<button type="button" data-val="postservice" class="${f.checkType === "postservice" ? "on" : ""}">${t("postService")}</button>` : ""}
+        <button type="button" data-val="other" class="${f.checkType === "other" ? "on" : ""}">${t("otherCheck")}</button>
+      </div>
+      <div class="card ${f.checkType === "other" ? "" : "hidden"}" id="otherWhatBox" style="margin-top:12px">
+        <label for="otherWhat"><b>${t("otherWhat")} *</b></label>
+        <input name="otherWhat" id="otherWhat" placeholder="${esc(t("otherWhatPh"))}" value="${esc(f.otherWhat || "")}">
       </div>
       <div class="card ${f.checkType === "postservice" ? "" : "hidden"}" id="workDoneBox" style="margin-top:12px">
         <label for="workDone"><b>${t("workDone")} *</b></label>
@@ -531,6 +539,7 @@
     $$("[data-seg]").forEach(seg => $$("button", seg).forEach(b => b.onclick = () => {
       form[seg.dataset.seg] = b.dataset.val; seg.classList.remove("err"); $$("button", seg).forEach(x => x.classList.toggle("on", x === b));
       if (seg.dataset.seg === "checkType" && $("#workDoneBox")) $("#workDoneBox").classList.toggle("hidden", b.dataset.val !== "postservice");
+      if (seg.dataset.seg === "checkType" && $("#otherWhatBox")) $("#otherWhatBox").classList.toggle("hidden", b.dataset.val !== "other");
       saveDraft();
     }));
     bindReg();
@@ -598,6 +607,7 @@
       if (a && a.v === "ok" && it.extra === "hl" && !a.hl) { const n = $("#it-" + it.id); n.classList.add("err"); first = first || n; errs.push(itemName(it) + " – " + t("level") + " H / L"); }
     });
     if (f.checkType === "postservice" && !String(f.workDone || "").trim()) { const n = $("#workDone"); n.classList.add("err"); first = n; errs.unshift(t("mWorkDone")); }
+    if (f.checkType === "other" && !String(f.otherWhat || "").trim()) { const n = $("#otherWhat"); n.classList.add("err"); first = n; errs.unshift(t("mOtherCheck")); }
     if (errs.length) return showErrors(errs, first);
     await finish();
   }
@@ -619,11 +629,16 @@
     if (navigator.onLine) { const ok = await sync(); if (lastDone && lastDone.rec.id === rec.id && ok && !(await DB.get("queue", rec.id))) { lastDone.status = "sent"; if (location.hash === "#/done") renderDone(); } }
   }
 
+  // what each type of work shows: Service = service items only; Tyres = tyres only; Bodywork = description only
+  const showParts = jt => !!jt && ["Service", "Repair", "Service + Repair", "Other"].includes(jt);
+  const tyresAllowed = jt => ["Repair", "Service + Repair", "Other"].includes(jt);
+
   // ---------- tyres (on the service / repair record) ----------
   function tyreCard(f) {
     f.tyres = f.tyres || {};
+    if (f.jobType !== "Tyres" && !tyresAllowed(f.jobType)) return "";
     const show = f.jobType === "Tyres" || f.tyresOpen || TYRES.some(p => (f.tyres[p.id] || {}).a);
-    if (!show) return f.jobType ? `<div style="margin:-2px 0 14px"><button type="button" class="linkbtn" id="addTyres">${t("addTyres")}</button></div>` : "";
+    if (!show) return `<div style="margin:-2px 0 14px"><button type="button" class="linkbtn" id="addTyres">${t("addTyres")}</button></div>`;
     const L = o => lang === "pt" ? o.pt : o.en;
     return `<h2>${t("tyres")}</h2>
       <div class="card" id="tyreCard"><div class="help" style="margin-bottom:6px">${t("tyresIntro")}</div>
@@ -667,6 +682,10 @@
         ${JOB_TYPES.map(([v, en, pt]) => `<button type="button" data-val="${v}" class="${f.jobType === v ? "on" : ""}">${lang === "pt" ? pt : en}</button>`).join("")}
       </div>
       <div class="help" style="margin:-4px 0 12px">${t("jobTypeHelp")}</div>
+      <div class="card ${f.jobType === "Other" ? "" : "hidden"}" id="otherJobBox" style="margin-bottom:12px">
+        <label for="otherJob"><b>${t("otherJob")} *</b></label>
+        <input name="otherJob" id="otherJob" placeholder="${esc(t("otherJobPh"))}" value="${esc(f.otherJob || "")}">
+      </div>
       <h2>${t("details")}</h2>
       <div class="card">
         ${regPicker()}
@@ -675,13 +694,14 @@
         ${field("enteredBy", t("yourName"), "text", 'list="dl-names" autocapitalize="characters" autocomplete="off"')}
       </div>
       <div id="tyreWrap">${tyreCard(f)}</div>
+      <div id="partsWrap" class="${showParts(f.jobType) ? "" : "hidden"}">
       <h2>${t("checklist")}</h2>
       <div class="card"><div class="help" style="margin-bottom:6px">${t("serviceIntro")}</div>
       ${PARTS.map(p => { const a = f.parts[p.id] || {}; return `<div class="svc" data-part="${p.id}">
           <b>${esc(lang === "pt" ? p.pt : p.en)}</b>
           <button type="button" class="tick ${a.v === "ok" ? "on" : a.v === "bad" ? "x" : ""}">${a.v === "ok" ? "✓" : a.v === "bad" ? "✕" : "–"}</button>
-          <input class="pn" placeholder="${t("qtyPart")}" value="${esc(a.pn || "")}"></div>`; }).join("")}
-      </div>
+          <input class="pn" placeholder="${p.other ? t("otherPartPh") : t("qtyPart")}" value="${esc(a.pn || "")}"></div>`; }).join("")}
+      </div></div>
       <h2>${t("remarks")}</h2>
       <div class="card"><textarea name="remarks" rows="4" placeholder="${t("remarksPh")}">${esc(f.remarks)}</textarea>${photoStrip(f.remarkPhotos, "remarks")}</div>
       <div style="text-align:center"><button class="linkbtn" id="clearBtn">${form.editOf ? t("cancelEdit") : t("clear")}</button></div>
@@ -697,12 +717,19 @@
       $(".pn", row).oninput = e => { a().pn = e.target.value; saveDraft(); };
     });
     bindTyres();
-    $$("#jobTypeSeg button").forEach(b => b.addEventListener("click", () => { $("#tyreWrap").innerHTML = tyreCard(form); bindTyres(); }));
+    $$("#jobTypeSeg button").forEach(b => b.addEventListener("click", () => {
+      $("#tyreWrap").innerHTML = tyreCard(form); bindTyres();
+      $("#partsWrap").classList.toggle("hidden", !showParts(form.jobType));
+      $("#otherJobBox").classList.toggle("hidden", form.jobType !== "Other");
+    }));
     $("#submitBtn").onclick = async () => {
       const errs = [];
       let first = req(["matricula", "km", "date", "enteredBy"], errs, { matricula: t("matricula"), km: t("km"), date: t("date"), enteredBy: t("yourName") });
       if (!form.jobType) { const sg = $("#jobTypeSeg"); sg.classList.add("err"); first = first || sg; errs.unshift(t("jobType")); }
       const ty = form.tyres || {};
+      if (form.jobType === "Other" && !String(form.otherJob || "").trim()) { const n = $("#otherJob"); n.classList.add("err"); first = first || n; errs.push(t("mOtherJob")); }
+      const op = (form.parts || {}).other;
+      if (showParts(form.jobType) && op && op.v && !String(op.pn || "").trim()) { const n = $('[data-part="other"] .pn'); n.classList.add("err"); first = first || n; errs.push(t("mOtherPart")); }
       if (form.jobType === "Tyres" && !TYRES.some(p => (ty[p.id] || {}).a) && !ty.align && !ty.balance) { const c = $("#tyreCard"); if (c) c.classList.add("err"); first = first || c; errs.push(t("mTyres")); }
       if (errs.length) return showErrors(errs, first);
       await finish();
@@ -714,7 +741,7 @@
     const f = rec.form, L = rec.lang, tt = k => T[L][k];
     const lines = [];
     if (rec.type === "check") {
-      lines.push(tt("waHeader") + (f.checkType === "preservice" ? " (" + tt("preService") + ")" : f.checkType === "postservice" ? " (" + tt("postService") + ")" : ""));
+      lines.push(tt("waHeader") + (f.checkType === "preservice" ? " (" + tt("preService") + ")" : f.checkType === "postservice" ? " (" + tt("postService") + ")" : f.checkType === "other" ? " (" + (f.otherWhat || tt("otherCheck")) + ")" : ""));
       if (f.checkType === "postservice" && f.workDone) { lines.push(""); lines.push(tt("workDone") + ": " + f.workDone); lines.push(""); }
       lines.push(`${f.vehicle} · ${(f.matricula || "").toUpperCase()}`);
       lines.push(`${tt("date")}: ${f.date} · ${tt("km")}: ${f.km}`);
@@ -727,7 +754,7 @@
       if (o || c) lines.push(`🛢 ${L === "pt" ? "Óleo" : "Oil"} ${o || "-"} · ${L === "pt" ? "Refrigerante" : "Coolant"} ${c || "-"}`);
       if (w.length) { lines.push(""); w.forEach(x => lines.push("⚠ " + x)); }
     } else {
-      lines.push(tt("waService"));
+      lines.push(tt("waService") + (f.jobType ? " – " + (f.jobType === "Other" ? (f.otherJob || "") : (JOB_TYPES.find(j => j[0] === f.jobType) || [, f.jobType, f.jobType])[L === "pt" ? 2 : 1]) : ""));
       lines.push(`${f.vehicle || ""} · ${(f.matricula || "").toUpperCase()}`);
       lines.push(`${tt("date")}: ${f.date} · ${tt("km")}: ${f.km}`);
       PARTS.forEach(p => { const a = f.parts[p.id]; if (a && a.v) lines.push(`${a.v === "ok" ? "✓" : "✕"} ${L === "pt" ? p.pt : p.en}${a.pn ? " – " + a.pn : ""}`); });

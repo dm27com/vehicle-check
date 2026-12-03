@@ -146,7 +146,8 @@ window.SERVICE_PARTS = [
   { id: "uv_joint", en: "UV joint", pt: "Junta universal" },
   { id: "lights_1", en: "Lights 1", pt: "Luzes 1" },
   { id: "lights_2", en: "Lights 2", pt: "Luzes 2" },
-  { id: "lights_3", en: "Lights 3", pt: "Luzes 3" }
+  { id: "lights_3", en: "Lights 3", pt: "Luzes 3" },
+  { id: "other", en: "Other part", pt: "Outra peça", other: true }
 ];
 
 window.T = {
@@ -214,6 +215,8 @@ window.T = {
     serviceIntro: "Tick each part replaced or checked, and add quantity and part number.",
     tyres: "Tyres", tyresIntro: "For each tyre, choose what was done and write the size and brand.", tyreDetails: "Size, brand (e.g. 265/65R17 Bridgestone)",
     alignment: "Wheel alignment", balancing: "Wheel balancing", addTyres: "🛞 Tyres were also changed", mTyres: "Tyres – choose what was done to at least one tyre",
+    otherCheck: "Other", otherWhat: "What kind of check?", otherWhatPh: "e.g. after an accident, before a long trip, new driver…", mOtherCheck: "Other – say what kind of check it was",
+    otherJob: "What was the work?", otherJobPh: "Describe the work done", mOtherJob: "Other – describe the work", otherPartPh: "Which part? Qty & part no.", mOtherPart: "Other part – say which part",
     jobType: "Type of work", jobTypeHelp: "Only Service (or Service + repair) restarts the service schedule. Repairs, tyres and bodywork do not.",
     workshop: "Workshop / mechanic",
     discard: "Discard this form?",
@@ -300,6 +303,8 @@ window.T = {
     serviceIntro: "Marque cada peça substituída ou verificada e indique a quantidade e o número da peça.",
     tyres: "Pneus", tyresIntro: "Para cada pneu, escolha o que foi feito e escreva a medida e a marca.", tyreDetails: "Medida, marca (ex. 265/65R17 Bridgestone)",
     alignment: "Alinhamento", balancing: "Calibragem das rodas", addTyres: "🛞 Também foram trocados pneus", mTyres: "Pneus – escolha o que foi feito em pelo menos um pneu",
+    otherCheck: "Outro", otherWhat: "Que tipo de inspeção?", otherWhatPh: "ex. depois de um acidente, antes de uma viagem longa, motorista novo…", mOtherCheck: "Outro – diga que tipo de inspeção foi",
+    otherJob: "Qual foi o trabalho?", otherJobPh: "Descreva o trabalho feito", mOtherJob: "Outro – descreva o trabalho", otherPartPh: "Que peça? Qtd. e n.º da peça", mOtherPart: "Outra peça – diga qual é a peça",
     jobType: "Tipo de trabalho", jobTypeHelp: "Só a Revisão (ou Revisão + reparação) reinicia o plano de revisões. Reparações, pneus e chaparia não.",
     workshop: "Oficina / mecânico",
     discard: "Descartar este formulário?",

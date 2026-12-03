@@ -208,6 +208,12 @@ function ensureHeaders_(sh, obj) {
 
 // Writes an object as a new row, matching by column header.
 /** Tyre lines from a supervisor service record: "Tyre Front left: New – 265/65R17 Bridgestone". */
+/** "Other – after an accident" when the phone chose Other and said what it was. */
+function typeTxt_(row, key) {
+  const v = String(row[key] || ""), o = String(row[key + " – other"] || "").trim();
+  return o ? (v || "Other") + " – " + o : v;
+}
+
 function tyreLines_(s) {
   return Object.keys(s).filter(function (k) { return /^Tyre [^–]+$/.test(k) && String(s[k] || "").trim(); })
     .map(function (k) { const d = String(s[k + " – size & brand"] || "").trim(); return k + ": " + s[k] + (d ? " – " + d : ""); });
@@ -604,7 +610,7 @@ function fleetState_(ss) {
   table_(ss, "Checklists").rows.forEach(function (c) {
     const v = veh(c["Matrícula"]); if (!v) return;
     const d = asDate_(c["Date"]) || asDate_(c["Received"]), km = num_(c["Km"]);
-    v.checks.push({ date: d, km: km, type: c["Check type"], result: c["Result"], starts: c["Vehicle starts"] || "", running: c["Running well"] || "",
+    v.checks.push({ date: d, km: km, type: typeTxt_(c, "Check type"), result: c["Result"], starts: c["Vehicle starts"] || "", running: c["Running well"] || "",
       knowsWhy: c["Knows why it won't start"] || "", by: [c["Inspector"], c["Second person (lights)"]].filter(String).join(" / "), sid: String(c["Submission ID"] || ""),
       closed: String(c["Faults closed"] || "") });
     if (km) v.kms.push({ km: km, date: d });
@@ -995,7 +1001,7 @@ function controllerData_(ss, login) {
     const d = asDate_(s["Date"]) || asDate_(s["Received"]);
     const done = Object.keys(s).filter(function (k) { return k + " – qty & part no." in s && (s[k] === "✓" || String(s[k + " – qty & part no."] || "").trim()); })
       .map(function (k) { const pn = String(s[k + " – qty & part no."] || "").trim(); return k + (pn ? " (" + pn + ")" : ""); });
-    work.push({ t: d ? d.getTime() : 0, date: fmtDate_(d), reg: prettyReg_(s["Matrícula"]), type: s["Type of work"], workshop: s["Workshop / mechanic"], km: num_(s["Km"]),
+    work.push({ t: d ? d.getTime() : 0, date: fmtDate_(d), reg: prettyReg_(s["Matrícula"]), type: typeTxt_(s, "Type of work"), workshop: s["Workshop / mechanic"], km: num_(s["Km"]),
       total: null, work: done.concat(tyreLines_(s), ["Wheel alignment", "Wheel balancing"].filter(function (k) { return s[k] === "✓"; }), s["Remarks"] ? [String(s["Remarks"])] : []).join(" · "), by: s["Entered by"] || "", src: "supervisor" });
   });
   work.sort(function (a, b) { return b.t - a.t; });
@@ -1007,7 +1013,7 @@ function controllerData_(ss, login) {
     const rec = c["Received"] instanceof Date ? c["Received"] : asDate_(c["Date"]), v = siteOf[normReg_(c["Matrícula"])];
     return { t: rec ? rec.getTime() : 0, received: rec ? Utilities.formatDate(rec, tz, "dd MMM yyyy HH:mm") : "", date: fmtDate_(asDate_(c["Date"])),
       reg: v ? v.reg : prettyReg_(c["Matrícula"]), make: v ? v.make : c["Vehicle"], site: v ? v.site : c["Department"], km: num_(c["Km"]),
-      by: [c["Inspector"], c["Second person (lights)"]].filter(String).join(" / "), type: c["Check type"], result: c["Result"],
+      by: [c["Inspector"], c["Second person (lights)"]].filter(String).join(" / "), type: typeTxt_(c, "Check type"), result: c["Result"],
       problems: num_(c["Problems"]) || 0, details: String(c["Problem details"] || ""), starts: c["Vehicle starts"] || "", running: c["Running well"] || "",
       warnings: String(c["Warnings"] || ""), edits: num_(c["Edits"]) || 0, notes: String(c["Controller notes"] || ""), id: String(c["Submission ID"]),
       closed: String(c["Faults closed"] || "") };
@@ -1184,7 +1190,7 @@ function accountsData_(ss) {
       .map(function (k) { const pn = r[k + " – qty & part no."]; return k + (pn ? " (" + pn + ")" : ""); }).concat(tyreLines_(r));
     jobs.push({ id: "SR-" + sid, date: isoDate_(asDate_(r["Date"])), reg: prettyReg_(r["Matrícula"]), make: r["Vehicle"] || make[normReg_(r["Matrícula"])] || "",
       site: siteOf(r["Matrícula"]), type: r["Type of work"] || "Service", km: n(r["Km"]), workshop: r["Workshop / mechanic"] || "",
-      work: String(r["Remarks"] || ""), parts: parts.join("\n"), partsCost: null, labour: null, other: null, total: null,
+      work: [String(r["Type of work – other"] || ""), String(r["Remarks"] || "")].filter(String).join("\n"), parts: parts.join("\n"), partsCost: null, labour: null, other: null, total: null,
       invNo: "", invoice: "", enteredBy: r["Entered by"] || "", source: "Supervisor app", costedBy: "", notes: "", needsCost: true });
   });
   const running = tableLinks_(ss, "Running Costs", ["Invoice"]).rows.filter(function (c) { return normReg_(c["Matrícula"]); }).map(function (c) {
@@ -1236,7 +1242,7 @@ function saveJobCost_(ss, body) {
       .map(function (k) { const pn = s[k + " – qty & part no."]; return k + (pn ? " (" + pn + ")" : ""); }).concat(tyreLines_(s));
     appendRow_(wl, { "Received": now, "Work ID": body.id, "Date": s["Date"], "Matrícula": prettyReg_(s["Matrícula"]),
       "Vehicle": fr ? fr["Make"] : (s["Vehicle"] || ""), "Site": fr ? String(fr["Site"] || "").trim() : "", "Type": s["Type of work"] || "Service",
-      "Km": s["Km"] || "", "Workshop": s["Workshop / mechanic"] || "", "Work done": s["Remarks"] || "", "Parts": parts.join("\n"),
+      "Km": s["Km"] || "", "Workshop": s["Workshop / mechanic"] || "", "Work done": [String(s["Type of work – other"] || ""), String(s["Remarks"] || "")].filter(String).join("\n"), "Parts": parts.join("\n"),
       "Entered by": s["Entered by"] || "", "Source": "Supervisor app (service record " + sid + ")", "Notes": "" });
     r = wl.getLastRow(); cur = readRow_(wl, r);
   }
@@ -1323,7 +1329,7 @@ function notifyController_(ss, body, row, isEdit, folder, byRef) {
     h += line("Site / department", esc_(row["Department"]));
     h += line("Date", d(row["Date"]));
     h += line("Km", row["Km"] !== "" ? esc_(fmtNum_(row["Km"])) : "");
-    h += line("Check type", esc_(row["Check type"]));
+    h += line("Check type", esc_(typeTxt_(row, "Check type")));
     h += line("Checked by", esc_([row["Inspector"], row["Second person (lights)"]].filter(String).join(" / ")));
     h += line("Starts", esc_(row["Vehicle starts"]) + (row["Running well"] ? " · running well: " + esc_(row["Running well"]) : "") +
       (row["Knows why it won't start"] ? " · knows why: " + esc_(row["Knows why it won't start"]) : ""));
@@ -1616,7 +1622,7 @@ function checkSheetHtml_(ss, id) {
   const t = table_(ss, "Checklists"), c = t.rows.filter(function (r) { return String(r["Submission ID"]) === String(id); })[0];
   if (!c) return null;
   const skip = ["Received", "Submission ID", "Work done", "Controller notes", "Faults closed", "Problem details", "Remarks", "Photos", "Edits", "Last edited", "Submitted on phone", "App language"];
-  const head = ["Check type", "Date", "Department", "Vehicle", "Matrícula", "Km", "Inspector", "Second person (lights)", "Regular driver",
+  const head = ["Check type", "Check type – other", "Date", "Department", "Vehicle", "Matrícula", "Km", "Inspector", "Second person (lights)", "Regular driver",
     "Inspection expires", "Imposto expires", "Insurance expires", "Fire extinguisher expiry", "Next service due", "Result", "Problems", "Warnings",
     "Livrete & Título", "Insurance disc on windscreen", "Inspection disc on windscreen", "Imposto disc on windscreen", "Fire extinguisher"];
   const val = function (k) { const x = c[k]; return x instanceof Date ? fmtDate_(x) : String(x === null || x === undefined ? "" : x); };
@@ -1628,7 +1634,7 @@ function checkSheetHtml_(ss, id) {
     return "<table>" + ks.map(function (k) { const x = val(k); return "<tr><td>" + esc_(k) + '</td><td class="c ' + (bad(k, x) ? "bad" : x === "✓" ? "ok" : "") + '" style="width:70px">' + esc_(x || "–") + "</td></tr>"; }).join("") + "</table>";
   };
   const photo = linkOf_(c["Photos"]);
-  let h = pageHead_("Driver check – " + val("Matrícula") + " – " + val("Date"), val("Vehicle") + " · " + val("Department") + " · " + val("Check type") + " check", ss);
+  let h = pageHead_("Driver check – " + val("Matrícula") + " – " + val("Date"), val("Vehicle") + " · " + val("Department") + " · " + typeTxt_(c, "Check type") + " check", ss);
   const kmNow = num_(c["Km"]), nsRaw = String(c["Next service due"] || "").trim();
   const nsKm = /km/i.test(nsRaw) || /^[\d\s.,]+$/.test(nsRaw) ? num_(String(nsRaw).replace(/[^\d]/g, "")) : 0;
   let nsHtml = "";
@@ -1757,7 +1763,7 @@ function printables_(ss, p) {
     const list = table_(ss, "Checklists").rows.filter(function (c) { return normReg_(c["Matrícula"]) === normReg_(p.reg); }).map(function (c) {
       const rec = c["Received"] instanceof Date ? c["Received"] : asDate_(c["Date"]);
       return { id: String(c["Submission ID"]), t: rec ? rec.getTime() : 0, date: fmtDate_(asDate_(c["Date"])), received: rec ? Utilities.formatDate(rec, tz, "dd MMM yyyy HH:mm") : "",
-        type: c["Check type"], result: c["Result"], problems: num_(c["Problems"]) || 0, by: c["Inspector"], starts: c["Vehicle starts"] || "",
+        type: typeTxt_(c, "Check type"), result: c["Result"], problems: num_(c["Problems"]) || 0, by: c["Inspector"], starts: c["Vehicle starts"] || "",
         closed: String(c["Faults closed"] || "") };
     }).sort(function (a, b) { return b.t - a.t; });
     return { ok: true, checks: list };
