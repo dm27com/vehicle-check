@@ -459,18 +459,17 @@ function cacheGet_(key) {
     return out;
   } catch (e) { return null; }
 }
-/** Controller keys that have been used, so the 10-minute job knows which copies to rebuild. Also starts that job the first time. */
+/** Controller keys that have been used, so the 10-minute job knows which copies to rebuild. */
 function rememberKey_(ckey) {
   const props = PropertiesService.getScriptProperties();
   let keys = []; try { keys = JSON.parse(props.getProperty("READY_KEYS") || "[]"); } catch (e) {}
   if (keys.indexOf(String(ckey)) < 0) { keys.push(String(ckey)); props.setProperty("READY_KEYS", JSON.stringify(keys.slice(-20))); }
-  if (props.getProperty("READY_TRIGGER") !== "1") {
-    try {
-      ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === "warmReadyCopies") ScriptApp.deleteTrigger(t); });
-      ScriptApp.newTrigger("warmReadyCopies").timeBased().everyMinutes(10).create();
-      props.setProperty("READY_TRIGGER", "1");
-    } catch (e) { console.warn("could not start warmReadyCopies: " + e); }
-  }
+}
+/** Run once from the editor (or the Vehicle Check menu): starts the 10-minute rebuild. Started from the editor so it always runs the latest saved code. */
+function startReadyCopies() {
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === "warmReadyCopies") ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger("warmReadyCopies").timeBased().everyMinutes(10).create();
+  return "started";
 }
 /** Every 10 minutes: rebuild any ready-made copy that is missing or out of date. Cheap when nothing has changed. */
 function warmReadyCopies() {
@@ -515,6 +514,7 @@ function onOpen() {
     .addItem("Stop the daily summary", "stopDailySummary")
     .addSeparator()
     .addItem("Send a test WhatsApp", "testWhatsApp")
+    .addItem("Start the 10-minute speed-up job", "startReadyCopies")
     .addSeparator()
     .addItem("Run setup again", "setup")
     .addToUi();
