@@ -145,7 +145,7 @@
     if (!v) return renderFeed();
     const c = v.check, ds = DATA.defects.filter(d => d.reg === v.reg)
       .sort((a, b) => (b.item === START_ITEM) - (a.item === START_ITEM));
-    const startOpen = c && ds.find(d => d.item === START_ITEM && d.sid === c.sid); // the problem from the newest check
+    const startOpen = c && ds.find(d => d.item === START_ITEM && (d.sid === c.sid || (d.also || []).includes(c.sid))); // the problem from the newest check
     // 1. does it start?
     let st;
     if (!c) st = ["grey", "❔", "No driver check yet", "Starting is reported on the driver's vehicle check."];
@@ -183,8 +183,8 @@
       <div class="card">
         <h2>Problems ${ds.length ? `<span class="count">${ds.length}</span>` : ""}</h2>
         ${ds.length ? `<ol class="probs">${ds.map(d => `<li class="${d.item === START_ITEM ? "first" : ""}">
-            <div><b>${esc(d.item)}</b>: ${esc(d.problem)}${d.photo ? ` · <a href="${esc(d.photo)}" target="_blank" rel="noopener">📷 photo</a>` : ""}</div>
-            <small>${esc(d.date)} · ${esc(d.by)} · <span class="pill ${d.status === "In progress" ? "p-Due" : "p-OVERDUE"}">${esc(d.status)}</span></small></li>`).join("")}</ol>`
+            <div><b>${esc(d.item)}</b>: ${esc(d.problem)}${d.latest ? `<br><span class="muted">Latest: ${esc(d.latest)}</span>` : ""}${d.photo ? ` · <a href="${esc(d.photo)}" target="_blank" rel="noopener">📷 photo</a>` : ""}</div>
+            <small>${esc(d.date)}${d.times > 1 ? ` · <b>reported ${d.times}× – last ${esc(d.last)}</b>` : ""} · ${esc(d.by)} · <span class="pill ${d.status === "In progress" ? "p-Due" : "p-OVERDUE"}">${esc(d.status)}</span></small></li>`).join("")}</ol>`
           : '<p class="muted">No open problems on this vehicle.</p>'}
       </div>
       ${workCard(v)}
@@ -390,7 +390,7 @@
     $("#defectList").innerHTML = !v ? "Choose a vehicle." : !ds.length ? '<span class="muted">No open defects on this vehicle.</span>' :
       ds.map(d => { const k = d.sid + "|" + d.item, s = saved[k] || {};
         return `<div class="defect" data-k="${esc(k)}" data-r="${d.r}" data-sid="${esc(d.sid)}" data-item="${esc(d.item)}">
-          <div class="what"><b>${esc(d.item)}</b>: ${esc(d.problem)}<br><small>${esc(d.date)} · ${esc(d.by)} · now ${esc(d.status)}</small></div>
+          <div class="what"><b>${esc(d.item)}</b>: ${esc(d.problem)}${d.latest ? `<br><span class="muted">Latest: ${esc(d.latest)}</span>` : ""}<br><small>${esc(d.date)}${d.times > 1 ? ` · reported ${d.times}× – last ${esc(d.last)}` : ""} · ${esc(d.by)} · now ${esc(d.status)}</small></div>
           <select><option value="">Leave as is</option><option ${s.status === "In progress" ? "selected" : ""}>In progress</option><option ${s.status === "Closed" ? "selected" : ""}>Closed</option></select>
           <input placeholder="Action taken" value="${esc(s.action || "")}"></div>`; }).join("");
     $$("#defectList select, #defectList input").forEach(el => el.addEventListener("input", saveDraft));

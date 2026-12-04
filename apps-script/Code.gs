@@ -151,10 +151,13 @@ function doPost(e) {
       appendRow_(sh, row);
       // Defects → their own sheet so the workshop can track them
       if (body.defects && body.defects.length) {
-        const dsh = getSheet_(ss, "Defects");
+        const dsh = getSheet_(ss, "Defects"), open = openDefectsByKey_(dsh);
         body.defects.forEach(function (d) {
+          const link = photoLink_(byRef[d.ref], folder) || "";
+          const same = open[defectKey_(d.row["Matrícula"], d.row["Item"])];
+          if (same) { repeatDefect_(dsh, same, d.row, body.id, link); return; }   // still open from an earlier check: mark it reported again
           const r = Object.assign({ "Received": now }, d.row);
-          r["Photo"] = photoLink_(byRef[d.ref], folder) || "";
+          r["Photo"] = link;
           appendRow_(dsh, r);
         });
       }
@@ -283,19 +286,41 @@ function nextDueKm_(x) {
   return n >= 1000 ? n : 0;
 }
 
+// ---- the same fault reported on a later check is one fault, not two
+// Defects tab extra columns: "Times reported", "Last reported", "Latest report", "Also reported in" (submission IDs)
+function defectKey_(reg, item) { return normReg_(reg) + "|" + String(item || "").trim().toLowerCase(); }
+function alsoIds_(v) { return String(v || "").split(/[\s,]+/).filter(String); }
+function openDefectsByKey_(dsh) {
+  const t = table_(dsh.getParent ? dsh.getParent() : SpreadsheetApp.getActiveSpreadsheet(), dsh.getName()), o = {};
+  t.rows.forEach(function (d) { if (String(d["Status"]) !== "Closed") o[defectKey_(d["Matrícula"], d["Item"])] = d; });
+  return o;
+}
+function repeatDefect_(dsh, d, row, sid, link) {
+  const ids = alsoIds_(d["Also reported in"]);
+  if (ids.indexOf(sid) < 0) ids.push(sid);
+  const upd = { "Times reported": ids.length + 1, "Last reported": row["Date"] || new Date(), "Also reported in": ids.join(", ") };
+  if (String(row["Problem"] || "").trim() && String(row["Problem"]).trim() !== String(d["Problem"] || "").trim()) upd["Latest report"] = row["Problem"];
+  if (row["Km"]) upd["Km"] = row["Km"];
+  if (link && !String(d["Photo"] || "").trim()) upd["Photo"] = link;
+  writeRow_(dsh, d._r, upd);
+}
+
 function updateDefects_(ss, body, byRef, folder, now) {
   const dsh = getSheet_(ss, "Defects"), h = headers_(dsh);
-  const idCol = h.indexOf("Submission ID"), itemCol = h.indexOf("Item");
-  const rows = {};
+  const idCol = h.indexOf("Submission ID"), itemCol = h.indexOf("Item"), alsoCol = h.indexOf("Also reported in");
+  const rows = {}, repeats = {};
   if (dsh.getLastRow() > 1) {
     dsh.getRange(2, 1, dsh.getLastRow() - 1, h.length).getValues().forEach(function (v, i) {
       if (String(v[idCol]) === body.id) rows[v[itemCol]] = { r: i + 2, status: v[h.indexOf("Status")], action: v[h.indexOf("Action taken")] };
+      else if (alsoCol >= 0 && alsoIds_(v[alsoCol]).indexOf(body.id) >= 0) repeats[v[itemCol]] = i + 2;   // this check repeated an older open fault
     });
   }
-  const seen = {};
+  const seen = {}, open = openDefectsByKey_(dsh);
   (body.defects || []).forEach(function (d) {
     const item = d.row["Item"], link = photoLink_(byRef[d.ref], folder);
     seen[item] = true;
+    if (repeats[item] && !rows[item]) { const cur = readRow_(dsh, repeats[item]); cur._r = repeats[item]; repeatDefect_(dsh, cur, d.row, body.id, link); return; }
+    if (!rows[item] && open[defectKey_(d.row["Matrícula"], item)]) { repeatDefect_(dsh, open[defectKey_(d.row["Matrícula"], item)], d.row, body.id, link); return; }
     if (rows[item]) {
       const r = Object.assign({}, d.row);
       delete r["Status"]; delete r["Action taken"]; delete r["Closed on"]; delete r["Received"];
@@ -311,6 +336,13 @@ function updateDefects_(ss, body, byRef, folder, now) {
   Object.keys(rows).forEach(function (item) {
     if (!seen[item] && rows[item].status !== "Closed")
       writeRow_(dsh, rows[item].r, { "Status": "Closed", "Action taken": REMOVED_BY_EDIT, "Closed on": now });
+  });
+  // an edit took a repeated fault off this check: just drop this check from "Also reported in"
+  Object.keys(repeats).forEach(function (item) {
+    if (seen[item]) return;
+    const cur = readRow_(dsh, repeats[item]), ids = alsoIds_(cur["Also reported in"]).filter(function (x) { return x !== body.id; });
+    writeRow_(dsh, repeats[item], ids.length ? { "Also reported in": ids.join(", "), "Times reported": ids.length + 1 }
+      : { "Also reported in": "", "Times reported": "", "Last reported": "", "Latest report": "" });
   });
 }
 
@@ -1151,7 +1183,8 @@ function controllerData_(ss, login) {
   state.list.forEach(function (v) {
     v.defects.forEach(function (d) {
       defects.push({ r: d._r, sid: String(d["Submission ID"]), reg: v.reg, date: fmtDate_(asDate_(d["Date"]) || asDate_(d["Received"])),
-        item: d["Item"], problem: d["Problem"], status: d["Status"] || "Open", by: d["Reported by"], photo: photoUrl[d._r] || "" });
+        item: d["Item"], problem: d["Problem"], status: d["Status"] || "Open", by: d["Reported by"], photo: photoUrl[d._r] || "",
+        times: num_(d["Times reported"]) || 1, last: fmtDate_(asDate_(d["Last reported"])), latest: String(d["Latest report"] || ""), also: alsoIds_(d["Also reported in"]) });
     });
   });
   const wl = table_(ss, "Work Log").rows, pu = table_(ss, "Parts Used").rows;
@@ -1705,7 +1738,7 @@ function enrichState_(ss, state) {
     const v = byReg[k], lc = v.full;
     // operational
     const startOpen = lc && String(lc["Vehicle starts"]) === "No" &&
-      v.defects.some(function (d) { return d["Item"] === START_ITEM_ && String(d["Submission ID"]) === String(lc["Submission ID"]); });
+      v.defects.some(function (d) { return d["Item"] === START_ITEM_ && (String(d["Submission ID"]) === String(lc["Submission ID"]) || alsoIds_(d["Also reported in"]).indexOf(String(lc["Submission ID"])) >= 0); });
     const o = v.override, t = function (d) { return d ? fmtDate_(d) : ""; };
     if (o && /^not/i.test(o.to)) { v.operational = false; v.opWhy = "Set by " + (o.by || "controller") + " " + t(o.at) + (o.note ? " – " + o.note : ""); v.opSource = "controller"; }
     else if (o && /^operational/i.test(o.to) && (!lc || (o.at || 0) >= (lc._rec || 0))) { v.operational = true; v.opWhy = "Set by " + (o.by || "controller") + " " + t(o.at) + (o.note ? " – " + o.note : ""); v.opSource = "controller"; }
