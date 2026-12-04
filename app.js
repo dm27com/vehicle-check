@@ -9,7 +9,7 @@
   const CFG = window.APP_CONFIG || {};
   const MODE = window.APP_MODE === "supervisor" ? "supervisor" : "driver";   // set in supervisor/index.html
   const BASE = window.APP_BASE || "";                                        // "../" for the supervisor page
-  const ITEMS = window.CHECK_ITEMS, PARTS = window.SERVICE_PARTS, TYRES = window.TYRE_POSITIONS || [], TACTS = window.TYRE_ACTIONS || [];
+  const LIGHTS = window.LIGHT_LIST || [], ITEMS = window.CHECK_ITEMS, PARTS = window.SERVICE_PARTS, TYRES = window.TYRE_POSITIONS || [], TACTS = window.TYRE_ACTIONS || [];
   const $ = (s, el = document) => el.querySelector(s);
   const $$ = (s, el = document) => Array.from(el.querySelectorAll(s));
   const view = $("#view");
@@ -147,7 +147,13 @@
   function defectsOf(f) {
     const sp = startProblem(f);
     return (sp ? [{ it: START_IT, note: sp }] : [])
-      .concat(ITEMS.filter(it => f.items[it.id] && isBad(f.items[it.id].v)).map(it => ({ it, note: f.items[it.id].note || "" })));
+      .concat(...ITEMS.filter(it => f.items[it.id] && isBad(f.items[it.id].v)).map(it => {
+        const a = f.items[it.id];
+        if (it.multi !== "lights") return [{ it, note: a.note || "" }];
+        const fl = (a.faults || []).filter(x => x.id);
+        return fl.length ? fl.map(x => { const L = LIGHTS.find(l => l.id === x.id) || { en: x.id, pt: x.id };
+          return { it: { id: it.id, en: it.en + " – " + L.en, pt: it.pt + " – " + L.pt }, note: x.note || "" }; }) : [{ it, note: a.note || "" }];
+      }));
   }
   function warningsOf(f) {
     const w = [];
@@ -183,6 +189,8 @@
         const a = f.items[it.id] || {};
         row[it.en] = a.v === "ok" ? "✓" : a.v === "bad" ? "X" : a.v === "yes" ? "Yes" : a.v === "no" ? "No" : "";
       });
+      row["Faulty lights"] = ((f.items.lights || {}).v === "bad" ? ((f.items.lights || {}).faults || []) : []).filter(x => x.id)
+        .map(x => (LIGHTS.find(l => l.id === x.id) || { en: x.id }).en).join(", ");
       row["Fire extinguisher expiry"] = (f.items.extinguisher || {}).expiry || "";
       row["Oil level (H/L)"] = (f.items.oil || {}).hl || "";
       row["Coolant level (H/L)"] = (f.items.coolant || {}).hl || "";
@@ -424,6 +432,7 @@
       <div class="head"><span class="num">${i + 1}</span><span class="name">${esc(itemName(it))}${it.lights ? `<span class="lightsTag">👥 2</span>` : ""}</span>
         <button type="button" class="info" aria-label="${t("whatToLook")}">ⓘ</button></div>
       <div class="guide hidden"><b>${t("whatToLook")}:</b> ${esc(lang === "pt" ? it.gpt : it.gen)}</div>
+      ${it.multi === "lights" ? `<div class="lightlist"><b>${t("lightsCheck")}</b> ${LIGHTS.filter(l => !l.other).map(l => `<span>${esc(lang === "pt" ? l.pt : l.en)}</span>`).join("")}</div>` : ""}
       <div class="choice">
         ${L ? `<button type="button" class="bad ${a.v === badVal ? "on" : ""}" data-v="${badVal}">${badTxt}</button><button type="button" class="good ${a.v === goodVal ? "on" : ""}" data-v="${goodVal}">${goodTxt}</button>`
             : `<button type="button" class="good ${a.v === goodVal ? "on" : ""}" data-v="${goodVal}">${goodTxt}</button><button type="button" class="bad ${a.v === badVal ? "on" : ""}" data-v="${badVal}">${badTxt}</button>`}
@@ -431,10 +440,37 @@
       ${it.extra === "hl" ? `<div class="hl">${t("level")}: <button type="button" data-hl="H" class="${a.hl === "H" ? "on" : ""}">H</button><button type="button" data-hl="L" class="${a.hl === "L" ? "on" : ""}">L</button></div>` : ""}
       ${it.extra === "expiry" ? `<label class="f sub" style="margin-bottom:0"><span>${t("expiry")}</span><input type="date" data-expiry value="${esc(a.expiry || "")}"><div class="exp-warn" data-warn="ext"></div></label>` : ""}
       <div class="sub badbox ${isBad(a.v) ? "" : "hidden"}">
-        <textarea rows="2" data-note placeholder="${esc(noteLabel)}">${esc(a.note || "")}</textarea>
+        ${it.multi === "lights" ? `<div class="lfaults">${lightFaultsHtml(a)}</div>` : `<textarea rows="2" data-note placeholder="${esc(noteLabel)}">${esc(a.note || "")}</textarea>`}
         ${photoStrip(a.photos, it.id)}
       </div>
     </div>`;
+  }
+
+  // ---------- lights: pick each faulty light from a list, say what is wrong, then "another one?" ----------
+  function lightFaultsHtml(a) {
+    const fl = a.faults && a.faults.length ? a.faults : [{}];
+    return fl.map((x, k) => {
+      const taken = fl.filter((y, j) => j !== k && y.id).map(y => y.id), L = LIGHTS.find(l => l.id === x.id);
+      return `<div class="lfault" data-k="${k}">
+        <div class="subq">${t("whichLight")}${k ? ` <button type="button" class="linkbtn lrm" data-lrm="${k}">✕ ${t("removeLight")}</button>` : ""}</div>
+        <select data-lsel="${k}"><option value="">${t("chooseLight")}</option>${LIGHTS.filter(l => !taken.includes(l.id)).map(l => `<option value="${l.id}"${l.id === x.id ? " selected" : ""}>${esc(lang === "pt" ? l.pt : l.en)}</option>`).join("")}</select>
+        ${x.id ? `<textarea rows="2" data-lnote="${k}" placeholder="${esc(L && L.other ? t("otherLightNote") : t("lightNote"))}">${esc(x.note || "")}</textarea>` : ""}
+      </div>`;
+    }).join("") + (fl[fl.length - 1].id && fl.length < LIGHTS.length ? `<div class="lmore"><div class="subq">${t("anotherLight")}</div>${ynButtons("lmore", a.more)}</div>` : "");
+  }
+  function bindLights(el) {
+    const a = () => (form.items.lights = form.items.lights || {});
+    const box = $(".lfaults", el); if (!box) return;
+    const redraw = focusK => { box.innerHTML = lightFaultsHtml(a()); bindLights(el); if (focusK !== undefined) { const n = $(`[data-lnote="${focusK}"]`, el); n && n.focus(); } saveDraft(); };
+    if (!a().faults || !a().faults.length) a().faults = [{}];
+    $$("[data-lsel]", box).forEach(s => s.onchange = () => { const k = +s.dataset.lsel; a().faults[k].id = s.value; s.classList.remove("err"); redraw(s.value ? k : undefined); });
+    $$("[data-lnote]", box).forEach(n => n.oninput = () => { a().faults[+n.dataset.lnote].note = n.value; n.classList.remove("err"); saveDraft(); });
+    $$("[data-lrm]", box).forEach(b => b.onclick = () => { a().faults.splice(+b.dataset.lrm, 1); a().more = ""; redraw(); });
+    $$("[data-lmore]", box).forEach(b => b.onclick = () => {
+      a().more = b.dataset.lmore;
+      if (b.dataset.lmore === "yes") { a().faults.push({}); a().more = ""; }
+      redraw(); if (b.dataset.lmore === "yes") { const s = $$("[data-lsel]", box).pop(); s && s.focus(); }
+    });
   }
 
   function bindItem(el) {
@@ -446,14 +482,14 @@
       $$("[data-v]", el).forEach(x => x.classList.toggle("on", x === b));
       el.classList.toggle("isbad", isBad(a().v)); el.classList.toggle("isok", !isBad(a().v)); el.classList.remove("err");
       $(".badbox", el).classList.toggle("hidden", !isBad(a().v));
-      if (isBad(a().v)) setTimeout(() => $("[data-note]", el).focus(), 50);
+      if (isBad(a().v) && $("[data-note]", el)) setTimeout(() => $("[data-note]", el).focus(), 50);
       updateProgress(); saveDraft();
     });
     $$("[data-hl]", el).forEach(b => b.onclick = () => { a().hl = b.dataset.hl; $$("[data-hl]", el).forEach(x => x.classList.toggle("on", x === b)); saveDraft(); });
     const ex = $("[data-expiry]", el);
     if (ex) { ex.onchange = ex.oninput = () => { a().expiry = ex.value; showExpiry("ext"); saveDraft(); }; showExpiry("ext"); }
-    $("[data-note]", el).oninput = e => { a().note = e.target.value; e.target.classList.remove("err"); saveDraft(); };
-    void it;
+    const nt = $("[data-note]", el); if (nt) nt.oninput = e => { a().note = e.target.value; e.target.classList.remove("err"); saveDraft(); };
+    if (it && it.multi === "lights") bindLights(el);
   }
 
   function showExpiry(k) {
@@ -618,7 +654,15 @@
     if (unanswered.length) errs.push(t("mItems", { n: unanswered.length }) + " (" + unanswered.map(it => ITEMS.indexOf(it) + 2).join(", ") + ")");
     ITEMS.forEach(it => {
       const a = f.items[it.id];
-      if (a && isBad(a.v) && !String(a.note || "").trim()) { const n = $("#it-" + it.id + " [data-note]"); n.classList.add("err"); first = first || n; errs.push(t("mComment", { item: itemName(it) })); }
+      if (a && isBad(a.v) && it.multi === "lights") {
+        const fl = a.faults || [], el = $("#it-" + it.id);
+        fl.forEach((x, k) => {
+          if (!x.id) { const s = $(`[data-lsel="${k}"]`, el); s && s.classList.add("err"); first = first || s || el; errs.push(t("mLightPick")); }
+          else if (!String(x.note || "").trim()) { const n = $(`[data-lnote="${k}"]`, el); n && n.classList.add("err"); first = first || n || el; errs.push(t("mLightNote", { item: (LIGHTS.find(l => l.id === x.id) || {})[lang === "pt" ? "pt" : "en"] || x.id })); }
+        });
+        if (!fl.length) { first = first || el; errs.push(t("mLightPick")); }
+        else if (fl[fl.length - 1].id && a.more !== "no" && fl.length < LIGHTS.length) { const m = $(".lmore", el); m && m.classList.add("err"); first = first || m || el; errs.push(t("mLightMore")); }
+      } else if (a && isBad(a.v) && !String(a.note || "").trim()) { const n = $("#it-" + it.id + " [data-note]"); n.classList.add("err"); first = first || n; errs.push(t("mComment", { item: itemName(it) })); }
       if (a && a.v === "ok" && it.extra === "expiry" && !a.expiry) { const n = $("#it-" + it.id + " [data-expiry]"); n.classList.add("err"); first = first || n; errs.push(itemName(it) + " – " + t("expiry")); }
       if (a && a.v === "ok" && it.extra === "hl" && !a.hl) { const n = $("#it-" + it.id); n.classList.add("err"); first = first || n; errs.push(itemName(it) + " – " + t("level") + " H / L"); }
     });

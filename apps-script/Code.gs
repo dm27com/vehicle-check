@@ -1821,14 +1821,16 @@ function tab3Html_(ss, state, sites, title) {
 function checkSheetHtml_(ss, id) {
   const t = table_(ss, "Checklists"), c = t.rows.filter(function (r) { return String(r["Submission ID"]) === String(id); })[0];
   if (!c) return null;
-  const skip = ["Received", "Submission ID", "Work done", "Controller notes", "Faults closed", "Problem details", "Remarks", "Photos", "Edits", "Last edited", "Submitted on phone", "App language"];
+  const skip = ["Faulty lights", "Received", "Submission ID", "Work done", "Controller notes", "Faults closed", "Problem details", "Remarks", "Photos", "Edits", "Last edited", "Submitted on phone", "App language"];
   const head = ["Check type", "Check type – other", "Date", "Department", "Vehicle", "Matrícula", "Km", "Inspector", "Second person (lights)", "Regular driver",
     "Inspection expires", "Imposto expires", "Insurance expires", "Fire extinguisher expiry", "Next service due", "Result", "Problems", "Warnings",
     "Livrete & Título", "Insurance disc on windscreen", "Inspection disc on windscreen", "Imposto disc on windscreen", "Fire extinguisher"];
   const val = function (k) { const x = c[k]; return x instanceof Date ? fmtDate_(x) : String(x === null || x === undefined ? "" : x); };
   const probs = String(c["Problem details"] || "").split("\n").filter(String);
   const bad = function (k, x) { return x === "X" || (x === "Yes" && /damage|Noises/i.test(k)) || (x === "No" && /^(Vehicle starts|Running well)$/.test(k)); };
-  const rest = t.h.filter(function (k) { return head.indexOf(k) < 0 && skip.indexOf(k) < 0 && k; });
+  // the three old light items were merged into "Lights" (Dec 2026): show whichever this check has, not empty rows
+  const oldLights = ["Headlights & side lights", "Turn signals & hazards", "Tail / brake / reverse lights", "Lights"];
+  const rest = t.h.filter(function (k) { return head.indexOf(k) < 0 && skip.indexOf(k) < 0 && k && !(oldLights.indexOf(k) >= 0 && !val(k)); });
   const half = Math.ceil(rest.length / 2);
   const itemTable = function (ks) {
     return "<table>" + ks.map(function (k) { const x = val(k); return "<tr><td>" + esc_(k) + '</td><td class="c ' + (bad(k, x) ? "bad" : x === "✓" ? "ok" : "") + '" style="width:70px">' + esc_(x || "–") + "</td></tr>"; }).join("") + "</table>";
