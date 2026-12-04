@@ -276,6 +276,13 @@ function photoLink_(links, folder) {
 // "Check type" of a quick fault report from the driver app (saved on the Checklists tab so it flags faults like a check)
 const FAULT_REPORT = "Fault report";
 
+/** The km in a driver's "Next service due" entry ("223000", "175 716 km", "119,000 / June 26"); 0 if none. */
+function nextDueKm_(x) {
+  const m = String(x === null || x === undefined ? "" : x).match(/\d{1,3}(?:[ ,.\u00a0]\d{3})+|\d{4,7}/);
+  const n = m ? Number(m[0].replace(/\D/g, "")) : 0;
+  return n >= 1000 ? n : 0;
+}
+
 function updateDefects_(ss, body, byRef, folder, now) {
   const dsh = getSheet_(ss, "Defects"), h = headers_(dsh);
   const idCol = h.indexOf("Submission ID"), itemCol = h.indexOf("Item");
@@ -642,6 +649,9 @@ function fleetState_(ss) {
       knowsWhy: c["Knows why it won't start"] || "", by: [c["Inspector"], c["Second person (lights)"]].filter(String).join(" / "), sid: String(c["Submission ID"] || ""),
       closed: String(c["Faults closed"] || "") });
     if (km) v.kms.push({ km: km, date: d });
+    // "Next service due" written on the check – used only for vehicles with no service history or schedule
+    const ns = nextDueKm_(c["Next service due"]);
+    if (ns && (!v.checkNext || (d && (!v.checkNext.date || d >= v.checkNext.date)))) v.checkNext = { km: ns, date: d, atKm: km };
     ["Inspection expires", "Imposto expires", "Insurance expires"].forEach(function (k) {
       const e = asDate_(c[k]);
       if (e && d && (!v.exp[k] || d >= v.exp[k].from)) v.exp[k] = { date: e, from: d };
@@ -685,6 +695,11 @@ function fleetState_(ss) {
       const same = svc.filter(function (s) { return s.km && v.baseKm && Math.abs(s.km - v.baseKm) < 300; }).pop();
       v.lastSvcDate = same ? same.date : null;
       v.nextKm = v.baseNext || (v.baseKm && v.interval ? v.baseKm + v.interval : null);
+    }
+    // no service recorded and no schedule (e.g. a vehicle just added to the Fleet tab): use the latest check's "Next service due"
+    if (!v.nextKm && v.checkNext) {
+      const cn = v.checkNext, ref = cn.atKm || v.latestKm || 0, iv = v.interval || 10000;
+      if (!ref || (cn.km > ref - 2 * iv && cn.km < ref + 2 * iv)) { v.nextKm = cn.km; v.nextFromCheck = true; }
     }
     v.nextDate = v.lastSvcDate && v.months ? addMonths_(v.lastSvcDate, v.months) : null;
     v.kmTo = v.nextKm && v.latestKm ? v.nextKm - v.latestKm : null;
@@ -1789,7 +1804,7 @@ function tab2Html_(ss, state, sites, title) {
     return "<tr><td class=c>" + (i + 1) + "</td><td>" + esc_(v.make) + (sites && sites.length === 1 ? "" : '<div class="sm">' + esc_(v.site) + "</div>") + '</td><td class="b">' + esc_(v.reg) + "</td>" + opCell_(v) + kmCell_(v) +
       '<td class="n">' + fmtNum_(v.interval) + "</td>" +
       '<td class="n">' + (v.lastSvcKm ? fmtNum_(v.lastSvcKm) : "") + (v.lastSvcDate ? '<div class="sm">' + d2_(v.lastSvcDate) + "</div>" : "") + "</td>" +
-      '<td class="n b">' + fmtNum_(v.nextKm) + "</td>" +
+      '<td class="n b">' + fmtNum_(v.nextKm) + (v.nextFromCheck ? '<div class="sm">from driver check</div>' : "") + "</td>" +
       '<td class="n ' + cls + '">' + (v.kmTo === null ? "" : fmtNum_(v.kmTo)) + "</td></tr>";
   }).join("");
   return pageHead_("Service status – " + title, vs.length + " vehicles · Tab 2", ss) +
