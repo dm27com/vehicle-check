@@ -32,14 +32,22 @@ function doGet(e) {
   const p = (e && e.parameter) || {};
   READ_MEMO_ = {};   // read-only request: read each tab once
   if (p.action === "fleet") {   // the controller page – reports how long the server took (ms) so speed can be checked
-    const t0 = Date.now(), ss = SpreadsheetApp.getActiveSpreadsheet();
+    const t0 = Date.now(), key = readyKey_("fl", p.ckey), hit = cacheGet_(key);
+    if (hit) return jsonText_(hit.replace(/\}$/, ',"ms":' + (Date.now() - t0) + ',"ready":true}'));
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
     const login = loginFor_(ss, p.ckey);
     if (!login) return json_({ ok: false, error: "bad controller key" });
-    try { const o = controllerData_(ss, login); o.ms = Date.now() - t0; return json_(o); } catch (err) { return json_({ ok: false, error: String(err) }); }
+    try {
+      const o = controllerData_(ss, login); o.builtAt = new Date().toISOString();
+      cachePut_(key, JSON.stringify(o)); rememberKey_(p.ckey);
+      o.ms = Date.now() - t0; return json_(o);
+    } catch (err) { return json_({ ok: false, error: String(err) }); }
   }
   // vehicle list for the phone apps: straight from the Fleet tab, so a vehicle added there shows on the phones
   if (p.action === "vehicles") {
     if (p.key !== APP_KEY) return json_({ ok: false, error: "bad key" });
+    const vkey = readyKey_("vh", ""), vhit = cacheGet_(vkey);
+    if (vhit) return jsonText_(vhit);
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     const list = uniqueFleet_(table_(ss, "Fleet").rows).filter(function (r) {
       return String(r["Matrícula"] || "").trim() && String(r["Active"]).trim().toLowerCase() !== "no";
@@ -50,7 +58,8 @@ function doGet(e) {
       if (iv) o.interval = iv; if (last) o.lastKm = last; if (next) o.next = next;
       return o;
     });
-    return json_({ ok: true, vehicles: list });
+    const vout = JSON.stringify({ ok: true, vehicles: list }); cachePut_(vkey, vout);
+    return jsonText_(vout);
   }
   if (p.action === "fleet") {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -71,6 +80,9 @@ function doGet(e) {
 }
 
 function doPost(e) {
+  try { return doPostMain_(e); } finally { dataChanged_(); }   // speed: the ready-made copies are now out of date
+}
+function doPostMain_(e) {
   let body;
   try { body = JSON.parse(e.postData.contents); } catch (err) { return json_({ ok: false, error: "bad json" }); }
   if (body.key !== APP_KEY) return json_({ ok: false, error: "bad key" });
@@ -413,6 +425,71 @@ function photoFolder_(matricula, date, id) {
   const it = root.getFoldersByName(vname);
   const vf = it.hasNext() ? it.next() : root.createFolder(vname);
   return vf.createFolder((date || "") + " " + id);
+}
+
+function jsonText_(t) { return ContentService.createTextOutput(t).setMimeType(ContentService.MimeType.JSON); }
+
+// ---------------------------------------------------------------- ready-made copies (speed)
+// The controller data and the phones' vehicle list are built once and kept for up to 30 minutes in Google's cache.
+// Any save (doPost) or any edit typed into the Sheet (onEdit) changes the data version, so the old copies are no longer used.
+// warmReadyCopies runs every 10 minutes and rebuilds missing copies, so they are usually ready before anyone asks.
+const READY_TTL_ = 1800;   // seconds
+function dataVer_() { return PropertiesService.getScriptProperties().getProperty("DATA_VERSION") || "0"; }
+function dataChanged_() { try { PropertiesService.getScriptProperties().setProperty("DATA_VERSION", String(Date.now())); } catch (e) {} }
+function onEdit(e) { dataChanged_(); }   // someone typed in the Sheet
+function readyKey_(kind, secret) {
+  const day = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyyMMdd");   // "days to go" etc. change at midnight
+  const h = secret ? Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_1, String(secret))).slice(0, 16) : "all";
+  return kind + ":" + h + ":" + dataVer_() + ":" + day;
+}
+function cachePut_(key, str) {   // a cache value is limited to 100 KB, so long text is stored in pieces
+  try {
+    const n = Math.ceil(str.length / 40000), o = {};
+    for (let i = 0; i < n; i++) o[key + "#" + i] = str.substr(i * 40000, 40000);
+    o[key] = String(n);
+    CacheService.getScriptCache().putAll(o, READY_TTL_);
+  } catch (e) { console.warn("cache put failed: " + e); }
+}
+function cacheGet_(key) {
+  try {
+    const c = CacheService.getScriptCache(), n = Number(c.get(key) || 0); if (!n) return null;
+    const ks = []; for (let i = 0; i < n; i++) ks.push(key + "#" + i);
+    const got = c.getAll(ks); let out = "";
+    for (let i = 0; i < n; i++) { if (got[ks[i]] == null) return null; out += got[ks[i]]; }
+    return out;
+  } catch (e) { return null; }
+}
+/** Controller keys that have been used, so the 10-minute job knows which copies to rebuild. Also starts that job the first time. */
+function rememberKey_(ckey) {
+  const props = PropertiesService.getScriptProperties();
+  let keys = []; try { keys = JSON.parse(props.getProperty("READY_KEYS") || "[]"); } catch (e) {}
+  if (keys.indexOf(String(ckey)) < 0) { keys.push(String(ckey)); props.setProperty("READY_KEYS", JSON.stringify(keys.slice(-20))); }
+  if (props.getProperty("READY_TRIGGER") !== "1") {
+    try {
+      ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === "warmReadyCopies") ScriptApp.deleteTrigger(t); });
+      ScriptApp.newTrigger("warmReadyCopies").timeBased().everyMinutes(10).create();
+      props.setProperty("READY_TRIGGER", "1");
+    } catch (e) { console.warn("could not start warmReadyCopies: " + e); }
+  }
+}
+/** Every 10 minutes: rebuild any ready-made copy that is missing or out of date. Cheap when nothing has changed. */
+function warmReadyCopies() {
+  const props = PropertiesService.getScriptProperties();
+  let keys = []; try { keys = JSON.parse(props.getProperty("READY_KEYS") || "[]"); } catch (e) {}
+  const todo = keys.filter(function (k) { return !cacheGet_(readyKey_("fl", k)); });
+  const vkey = readyKey_("vh", ""), needV = !cacheGet_(vkey);
+  if (!todo.length && !needV) return "all ready";
+  READ_MEMO_ = {};   // read each tab once for all the copies
+  const ss = SpreadsheetApp.getActiveSpreadsheet(), keep = keys.slice();
+  todo.forEach(function (k) {
+    const key = readyKey_("fl", k), login = loginFor_(ss, k);
+    if (!login) { keep.splice(keep.indexOf(k), 1); return; }   // key no longer valid – forget it
+    try { const o = controllerData_(ss, login); o.builtAt = new Date().toISOString(); cachePut_(key, JSON.stringify(o)); } catch (e) { console.warn(e); }
+  });
+  if (keep.length !== keys.length) props.setProperty("READY_KEYS", JSON.stringify(keep));
+  if (needV) doGet({ parameter: { action: "vehicles", key: APP_KEY } });
+  READ_MEMO_ = null;
+  return "rebuilt " + todo.length + (needV ? " + vehicles" : "");
 }
 
 function json_(o) {
