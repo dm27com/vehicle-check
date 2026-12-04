@@ -187,11 +187,15 @@
             <small>${esc(d.date)}${d.times > 1 ? ` · <b>reported ${d.times}× – last ${esc(d.last)}</b>` : ""} · ${esc(d.by)} · <span class="pill ${d.status === "In progress" ? "p-Due" : "p-OVERDUE"}">${esc(d.status)}</span></small></li>`).join("")}</ol>`
           : '<p class="muted">No open problems on this vehicle.</p>'}
       </div>
+      <div id="jobBox"></div>
       ${workCard(v)}
       <div class="actions"><button type="button" class="btn sec" id="goFeed">← Latest checks</button>
+        <button type="button" class="btn sec" id="goJob">🧾 Job card</button>
         <button type="button" class="btn sec" id="goChecks">📋 Driver checklists</button>
         <button type="button" class="btn sec" id="goCosts">💰 Cost list ${new Date().getFullYear()}</button>
         <button type="button" class="btn" id="goWork">Record work on ${esc(v.reg)} →</button></div>`;
+    $("#goJob").addEventListener("click", () => jobCard(v, ds));
+    if (JOB.open === v.reg) jobCard(v, ds);
     $("#goChecks").addEventListener("click", () => { REP.tab = 4; REP.veh = v.reg; REP.checkId = ""; showTab("reports"); });
     $("#goCosts").addEventListener("click", () => openPrintable({ action: "ledger", reg: v.reg, year: new Date().getFullYear() }, true));
     $$("[data-op]", out).forEach(b => b.addEventListener("click", () => setOp(v, b.dataset.op)));
@@ -201,6 +205,107 @@
     });
   }
   $("#vsel").addEventListener("change", () => { showTab("vehicle"); scrollTo(0, 0); });
+
+  // ---------- job card: the vehicle's open faults + any extra jobs, printed for the workshop to fill in by hand ----------
+  const JOB = { open: "", reg: "", skip: {}, extra: [], workshop: "", notes: "" };
+  const QUICK_JOBS = [
+    ["Service", "Revisão", "service"], ["Tyres", "Pneus"], ["Wheel alignment & balancing", "Alinhamento e calibragem"],
+    ["Brakes – check", "Travões – verificar"], ["Battery – check / replace", "Bateria – verificar / substituir"], ["Diagnostic scan", "Diagnóstico"]];
+  const SVC_ITEMS = [["Engine oil", "Óleo do motor"], ["Oil filter", "Filtro de óleo"], ["Fuel filter", "Filtro de combustível"], ["Air filter", "Filtro de ar"],
+    ["AC filter", "Filtro do AC"], ["Coolant", "Líquido refrigerante"], ["Belts", "Correias"], ["Brake fluid", "Fluido de travões"],
+    ["Gearbox oil", "Óleo da caixa"], ["Diff oil", "Óleo do diferencial"], ["Grease points", "Pontos de massa"], ["Lights & wipers", "Luzes e escovas"]];
+  function jobCard(v, ds) {
+    if (JOB.reg !== v.reg) Object.assign(JOB, { reg: v.reg, skip: {}, extra: [], workshop: "", notes: "" });
+    JOB.open = v.reg;
+    const box = $("#jobBox");
+    box.innerHTML = `<div class="card jobcard">
+      <h2>🧾 Job card – ${esc(v.reg)} <button type="button" class="linkbtn" id="jcClose">close</button></h2>
+      <p class="muted small">Tick what goes on the card, add any other jobs, then print it for the workshop. They write by hand what they did; record it afterwards with <b>Record work</b>.</p>
+      <h3>Open faults</h3>
+      ${ds.length ? ds.map((d, i) => `<label class="jcrow"><input type="checkbox" data-jf="${i}" ${JOB.skip[i] ? "" : "checked"}> <span><b>${esc(d.item)}</b>: ${esc(d.latest || d.problem)} <small class="muted">· ${esc(d.date)}${d.times > 1 ? " · reported " + d.times + "×" : ""}</small></span></label>`).join("") : '<p class="muted">No open faults.</p>'}
+      <h3>Other jobs</h3>
+      <div class="jcquick">${QUICK_JOBS.map((q, i) => `<button type="button" class="btn sec sm" data-jq="${i}">+ ${esc(q[0])}</button>`).join("")}</div>
+      <div class="jcadd"><input type="text" id="jcText" placeholder="Other job, e.g. Replace rear bumper cover"><button type="button" class="btn sec sm" id="jcAdd">+ Add</button></div>
+      ${JOB.extra.length ? `<ol class="jcextra">${JOB.extra.map((x, i) => `<li>${esc(x.en)}${x.service ? ' <small class="muted">(with the service checklist)</small>' : ""} <button type="button" class="linkbtn" data-jx="${i}">✕ remove</button></li>`).join("")}</ol>` : ""}
+      <div class="two"><label>Workshop / mechanic <small class="muted">(optional – or leave blank to fill in)</small><input type="text" id="jcWs" value="${esc(JOB.workshop)}" list="workshops"></label>
+        <label>Instructions for the workshop <small class="muted">(optional)</small><input type="text" id="jcNotes" value="${esc(JOB.notes)}" placeholder="e.g. Call before replacing anything over 5,000 MZN"></label></div>
+      <div class="actions" style="position:static"><button type="button" class="btn" id="jcPrint">🖨 Print job card</button></div>
+    </div>`;
+    const redraw = () => jobCard(v, ds);
+    $("#jcClose").onclick = () => { JOB.open = ""; box.innerHTML = ""; };
+    $$("[data-jf]", box).forEach(c => c.onchange = () => { JOB.skip[c.dataset.jf] = !c.checked; });
+    $$("[data-jq]", box).forEach(b => b.onclick = () => { const q = QUICK_JOBS[+b.dataset.jq]; if (!JOB.extra.some(x => x.en === q[0])) JOB.extra.push({ en: q[0], pt: q[1], service: q[2] === "service" }); redraw(); });
+    $$("[data-jx]", box).forEach(b => b.onclick = () => { JOB.extra.splice(+b.dataset.jx, 1); redraw(); });
+    const add = () => { const t = $("#jcText").value.trim(); if (t) { JOB.extra.push({ en: t }); redraw(); $("#jcText").focus(); } };
+    $("#jcAdd").onclick = add; $("#jcText").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); add(); } };
+    $("#jcWs").oninput = e => { JOB.workshop = e.target.value; };
+    $("#jcNotes").oninput = e => { JOB.notes = e.target.value; };
+    $("#jcPrint").onclick = () => printJobCard(v, ds.filter((d, i) => !JOB.skip[i]), JOB.extra);
+    box.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+  function printJobCard(v, faults, extra) {
+    if (!faults.length && !extra.length) return toast("Tick a fault or add a job first.");
+    const now = new Date(), p2 = n => String(n).padStart(2, "0");
+    const ymd = `${now.getFullYear()}-${p2(now.getMonth() + 1)}-${p2(now.getDate())}`;
+    const no = "JC-" + v.reg.replace(/\s+/g, "") + "-" + ymd.replace(/-/g, "").slice(2) + "-" + p2(now.getHours()) + p2(now.getMinutes());
+    const logo = new URL("../icons/dm27fleet-header.png", location.href).href;
+    const lines = n => '<div class="ln"></div>'.repeat(n);
+    const c = v.check, exp = (v.expiries || []).filter(e => e.days < 0).map(e => e.what + " expired " + e.date);
+    let n = 0;
+    const rows = faults.map(d => `<tr><td class="no">${++n}</td><td><b>${esc(d.item)}</b><div>${esc(d.problem)}</div>${d.latest ? `<div class="lt">Latest / Último: ${esc(d.latest)}</div>` : ""}
+        <div class="sm">Reported / Reportado ${esc(d.date)}${d.times > 1 ? " · " + d.times + "× – last " + esc(d.last) : ""} · ${esc(d.by)}</div></td>
+        <td>${lines(3)}</td><td class="bx">☐</td><td></td></tr>`).join("") +
+      extra.map(x => `<tr><td class="no">${++n}</td><td><b>${esc(x.en)}</b>${x.pt ? ` <span class="sm">/ ${esc(x.pt)}</span>` : ""}
+        ${x.service ? `<div class="svc">${SVC_ITEMS.map(s => `<span>☐ ${esc(s[0])} <i>${esc(s[1])}</i></span>`).join("")}</div>` : ""}</td>
+        <td>${lines(x.service ? 4 : 3)}</td><td class="bx">☐</td><td></td></tr>`).join("") +
+      [1, 2].map(() => `<tr class="blank"><td class="no">${++n}</td><td>${lines(2)}</td><td>${lines(2)}</td><td class="bx">☐</td><td></td></tr>`).join("");
+    const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(v.reg)} - Job card - ${ymd}</title><style>
+      @page{size:A4;margin:12mm}*{box-sizing:border-box}body{font:10.5pt/1.35 Arial,Helvetica,sans-serif;color:#111;margin:0}
+      .hd{display:flex;align-items:center;gap:14px;border-bottom:3px solid #011439;padding-bottom:8px}.hd img{height:46px}
+      .hd h1{font-size:18pt;margin:0;color:#011439;flex:1}.hd h1 small{display:block;font-size:10pt;color:#555;font-weight:normal}
+      .no{white-space:nowrap}.hd .ref{text-align:right;font-size:9pt}.hd .ref b{font-size:11pt}
+      .veh{display:grid;grid-template-columns:repeat(4,1fr);gap:0;border:1px solid #999;margin:10px 0}
+      .veh div{padding:5px 7px;border-right:1px solid #ccc;border-bottom:1px solid #ccc}.veh span{display:block;font-size:7.5pt;color:#555;text-transform:uppercase}
+      .veh b{font-size:11pt}.alert{background:#fde8e8;color:#b00020;font-weight:bold;padding:5px 8px;margin:6px 0;border:1px solid #e3a3a3}
+      .fill{display:grid;grid-template-columns:2fr 1fr 1fr 1fr 1fr;border:1px solid #999;margin:8px 0}.fill div{padding:4px 7px 18px;border-right:1px solid #ccc;font-size:7.5pt;color:#555;text-transform:uppercase}
+      .note{border-left:4px solid #f5a623;background:#fff7e6;padding:5px 8px;margin:6px 0}
+      table{width:100%;border-collapse:collapse;margin-top:8px}th{background:#011439;color:#fff;font-size:8pt;text-align:left;padding:5px;text-transform:uppercase}
+      td{border:1px solid #999;padding:5px;vertical-align:top}td.no{width:22px;text-align:center;font-weight:bold}td.bx{width:42px;text-align:center;font-size:16pt}
+      tr{page-break-inside:avoid}.sm{font-size:8pt;color:#555}.lt{font-size:9pt;color:#333}
+      .ln{border-bottom:1px solid #bbb;height:19px}.svc{display:grid;grid-template-columns:1fr 1fr 1fr;gap:1px 8px;margin-top:4px;font-size:8.5pt}.svc i{color:#777;font-size:8pt}
+      h2{font-size:10pt;margin:12px 0 0;color:#011439;text-transform:uppercase}
+      .parts td{height:22px}.sign{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:14px}
+      .sign div{border-top:1px solid #333;padding-top:3px;font-size:8pt;color:#555;height:34px}
+      .keep{page-break-inside:avoid}h2{page-break-after:avoid}.ft{margin-top:10px;font-size:8pt;color:#666;text-align:center}</style></head><body>
+      <div class="hd"><img src="${logo}" alt=""><h1>JOB CARD<small>Ficha de trabalho</small></h1>
+        <div class="ref">No. / Nº<br><b>${no}</b><br>Issued / Emitida ${esc(ymd.split("-").reverse().join("/"))}</div></div>
+      <div class="veh">
+        <div><span>Matrícula</span><b>${esc(v.reg)}</b></div><div><span>Vehicle / Viatura</span><b>${esc(v.make || "")}</b></div>
+        <div><span>Site / Local</span><b>${esc(v.site || "")}</b></div><div><span>Latest km / Últimos km</span><b>${v.latestKm ? fmt(v.latestKm) : "–"}</b></div>
+        <div><span>Next service / Próxima revisão</span><b>${v.nextKm ? fmt(v.nextKm) + " km" : "–"}${v.nextDate ? " / " + esc(v.nextDate) : ""}</b></div>
+        <div><span>Service status / Estado</span><b>${esc(v.label || v.status || "")}</b></div>
+        <div><span>Last check / Última inspeção</span><b>${c ? esc(c.date) : "–"}</b></div>
+        <div><span>Workshop / Oficina</span><b>${esc(JOB.workshop || "")}</b></div></div>
+      ${v.operational === false ? `<div class="alert">⛔ NOT OPERATIONAL / VIATURA PARADA – ${esc(v.opWhy || "")}</div>` : ""}
+      ${exp.length ? `<div class="alert" style="background:#fff4df;color:#8a5300;border-color:#e8c27a">Documents / Documentos: ${esc(exp.join(" · "))}</div>` : ""}
+      ${JOB.notes ? `<div class="note"><b>Instructions / Instruções:</b> ${esc(JOB.notes)}</div>` : ""}
+      <div class="fill"><div>Mechanic / Mecânico</div><div>Date in / Entrada</div><div>Km in / Km entrada</div><div>Date out / Saída</div><div>Km out / Km saída</div></div>
+      <table><thead><tr><th>#</th><th>Job / Trabalho</th><th style="width:40%">Work done – parts used / Trabalho feito – peças</th><th>Done<br>Feito</th><th style="width:52px">Hours<br>Horas</th></tr></thead><tbody>${rows}</tbody></table>
+      <div class="keep"><h2>Parts used / Peças usadas</h2>
+      <table class="parts"><thead><tr><th style="width:45%">Part / Peça</th><th>Part no. / Nº da peça</th><th style="width:60px">Qty / Qtd</th><th style="width:90px">Cost / Custo</th></tr></thead>
+        <tbody>${"<tr><td></td><td></td><td></td><td></td></tr>".repeat(6)}</tbody></table>
+      <h2>Other faults found / Outras avarias encontradas</h2>${lines(3)}
+      <div class="sign"><div>Mechanic name &amp; signature / Nome e assinatura do mecânico</div><div>Checked by supervisor – name, signature, date / Verificado pelo supervisor</div></div></div>
+      <div class="ft">Return this card to the fleet controller · Devolva esta ficha ao controlador da frota · DM27 Fleet ${no}</div>
+      </body></html>`;
+    let f = $("#jcFrame");
+    if (!f) { f = document.createElement("iframe"); f.id = "jcFrame"; f.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0"; document.body.appendChild(f); }
+    f.onload = () => {
+      const old = document.title; document.title = `${v.reg} - Job card - ${ymd}`;   // "Save as PDF" file name
+      setTimeout(() => { f.contentWindow.focus(); f.contentWindow.print(); setTimeout(() => { document.title = old; }, 1500); }, 300);
+    };
+    f.srcdoc = html;
+  }
 
   // latest driver checks, newest received at the top, problems highlighted
   function renderFeed() {

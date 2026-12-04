@@ -166,3 +166,15 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--navy2);b
 .cenotes textarea{border:2px solid var(--navy)}
 .toast{background:#0f172a;border-radius:999px}
 .count{border-radius:999px}
+/* job card panel */
+.jobcard h2{display:flex;justify-content:space-between;align-items:center}
+.jobcard h3{font-size:.95rem;margin:14px 0 6px}
+.jcrow{display:flex;gap:8px;align-items:flex-start;padding:6px 0;border-bottom:1px solid #eef1f4;font-weight:normal}
+.jcrow input{margin-top:3px}
+.jcquick{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+.jcadd{display:flex;gap:8px;margin-bottom:8px}.jcadd input{flex:1}
+.jcextra{margin:6px 0 10px;padding-left:22px}.jcextra li{padding:3px 0}
+.jobcard .two{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
+.jobcard .jcrow{color:var(--ink);font-size:14px;margin:0}
+.jobcard .linkbtn{background:none;border:0;color:var(--muted);cursor:pointer;font-size:13px;text-decoration:underline;padding:0}
+@media(max-width:700px){.jobcard .two{grid-template-columns:1fr}}
