@@ -34,7 +34,7 @@ function doGet(e) {
   if (p.action === "vehicles") {
     if (p.key !== APP_KEY) return json_({ ok: false, error: "bad key" });
     const ss = SpreadsheetApp.getActiveSpreadsheet();
-    const list = table_(ss, "Fleet").rows.filter(function (r) {
+    const list = uniqueFleet_(table_(ss, "Fleet").rows).filter(function (r) {
       return String(r["Matrícula"] || "").trim() && String(r["Active"]).trim().toLowerCase() !== "no";
     }).map(function (r) {
       const o = { reg: prettyReg_(r["Matrícula"]), make: String(r["Make"] || "").trim(), site: String(r["Site"] || "").trim() || "Other" };
@@ -659,9 +659,22 @@ function setupFleet_(ss) {
 
 // ---------------------------------------------------------------- the fleet picture
 /** Works out everything about every vehicle from the register, checks, service records, work log and defects. */
+/** Fleet rows with a registration, one row per vehicle: a registration typed in twice keeps its active row (or the first). */
+function uniqueFleet_(rows) {
+  const out = [], at = {};
+  rows.forEach(function (v) {
+    const k = normReg_(v["Matrícula"]); if (!k) return;
+    const on = String(v["Active"] || "Yes").trim().toLowerCase() !== "no";
+    if (!(k in at)) { at[k] = out.length; out.push(v); return; }
+    const cur = out[at[k]];
+    if (on && String(cur["Active"] || "Yes").trim().toLowerCase() === "no") out[at[k]] = v;   // the active copy wins
+  });
+  return out;
+}
+
 function fleetState_(ss) {
   const set = settings_(ss), today = dayStart_(new Date());
-  const fleet = table_(ss, "Fleet").rows.filter(function (v) { return normReg_(v["Matrícula"]); });
+  const fleet = uniqueFleet_(table_(ss, "Fleet").rows);
   const byReg = {};
   fleet.forEach(function (v) {
     byReg[normReg_(v["Matrícula"])] = {
@@ -1363,7 +1376,7 @@ function tableLinks_(ss, name, linkCols) {
 /** GET ?action=accounts&akey=… – everything the accounts page needs. */
 function accountsData_(ss) {
   const set = settings_(ss);
-  const fleetRows = table_(ss, "Fleet").rows.filter(function (v) { return normReg_(v["Matrícula"]); });
+  const fleetRows = uniqueFleet_(table_(ss, "Fleet").rows);
   const site = {}, make = {};
   const fleet = fleetRows.map(function (v) {
     const reg = prettyReg_(v["Matrícula"]); site[normReg_(reg)] = String(v["Site"] || "").trim(); make[normReg_(reg)] = v["Make"];
