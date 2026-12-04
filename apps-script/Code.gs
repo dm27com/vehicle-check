@@ -30,6 +30,21 @@ const DEFECT_HEADERS = ["Received", "Submission ID", "Date", "Vehicle", "Matríc
 // ---------------------------------------------------------------- web endpoints
 function doGet(e) {
   const p = (e && e.parameter) || {};
+  // vehicle list for the phone apps: straight from the Fleet tab, so a vehicle added there shows on the phones
+  if (p.action === "vehicles") {
+    if (p.key !== APP_KEY) return json_({ ok: false, error: "bad key" });
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const list = table_(ss, "Fleet").rows.filter(function (r) {
+      return String(r["Matrícula"] || "").trim() && String(r["Active"]).trim().toLowerCase() !== "no";
+    }).map(function (r) {
+      const o = { reg: prettyReg_(r["Matrícula"]), make: String(r["Make"] || "").trim(), site: String(r["Site"] || "").trim() || "Other" };
+      const iv = num_(r["Service every (km)"]), last = num_(r["Last service km"]) || num_(r["Schedule last service km"]),
+        next = num_(r["Next service km"]) || num_(r["Schedule next service km"]);
+      if (iv) o.interval = iv; if (last) o.lastKm = last; if (next) o.next = next;
+      return o;
+    });
+    return json_({ ok: true, vehicles: list });
+  }
   if (p.action === "fleet") {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     const login = loginFor_(ss, p.ckey);

@@ -86,7 +86,7 @@
     if (!configured()) { b.textContent = t("notConfigured"); b.classList.remove("hidden"); return; }
     if (!navigator.onLine) { b.textContent = t("offline"); b.classList.remove("hidden"); } else b.classList.add("hidden");
   }
-  window.addEventListener("online", () => { updateNet(); sync(); });
+  window.addEventListener("online", () => { updateNet(); sync(); refreshFleetList(); });
   window.addEventListener("offline", updateNet);
 
   // ---------- sending ----------
@@ -470,8 +470,20 @@
     $("#ptext").textContent = t("progress", { n, t: tot });
   }
 
-  // ---------- fleet drop-down (from the Service Schedule workbook, fleet.js) ----------
-  const FLEET = window.FLEET || [];
+  // ---------- fleet drop-down: the live Fleet tab of the sheet (kept on the phone), fleet.js only as a first-day fallback ----------
+  let FLEET = (() => { const l = ls.get("fleetLive", null); return l && l.length ? l : (window.FLEET || []); })();
+  async function refreshFleetList() {
+    if (!configured() || !navigator.onLine) return;
+    try {
+      const r = await fetch(CFG.ENDPOINT + "?action=vehicles&key=" + encodeURIComponent(CFG.APP_KEY), { cache: "no-store" });
+      const j = await r.json();
+      if (j && j.ok && Array.isArray(j.vehicles) && j.vehicles.length) {
+        const changed = JSON.stringify(j.vehicles) !== JSON.stringify(FLEET);
+        FLEET = j.vehicles; ls.set("fleetLive", FLEET);
+        if (changed && $("#regSel")) { const y = scrollY; route(); scrollTo(0, y); }   // a form with the vehicle list is open: show the new list
+      }
+    } catch (e) { /* offline or slow – keep the list we have */ }
+  }
   const normReg = s => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, ""); // ignores spaces, hyphens and dots
   const fleetFind = m => m ? FLEET.find(v => normReg(v.reg) === normReg(m)) : null;
   const fmtKm = n => Number(n).toLocaleString(lang === "pt" ? "pt-PT" : "en-GB");
@@ -811,6 +823,7 @@
   if ("serviceWorker" in navigator && location.protocol !== "file:") navigator.serviceWorker.register(BASE + "sw.js").catch(() => {});
   if (location.hash === "#/done") location.hash = "#/";
   route();
+  refreshFleetList();
   sync();
   // test hook
   window.__vc = { buildPayload, DB, sync, shareText };
