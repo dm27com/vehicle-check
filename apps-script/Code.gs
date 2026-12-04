@@ -514,7 +514,6 @@ const FLEET_SEED = [
   ["AGF 189 MC", "Nissan Sunny", "SB2 Maputo", "Yes", 7500, 6, 106234, 113734, ""],
   ["ABX 554 MC", "Mazda BT50", "Maputo", "No", "", 6, "", "", "In Maputo service-report folder but not in the service schedule – set Active to Yes if it is in use"],
   ["ACE 205 MC", "Mazda BT50", "Maputo", "No", "", 6, "", "", "In Maputo service-report folder but not in the service schedule – set Active to Yes if it is in use"],
-  ["ACN 869 MC", "Mazda BT50", "Maputo", "No", "", 6, "", "", "In Maputo service-report folder but not in the service schedule – set Active to Yes if it is in use"],
   ["ADQ 380 MC", "Mazda BT50", "Maputo", "No", "", 6, "", "", "In Maputo service-report folder but not in the service schedule – set Active to Yes if it is in use"]
 ];
 
