@@ -322,10 +322,10 @@
     const F = CE.fields, by = t => F.filter(f => f.type === t), val = k => (F.find(f => f.k === k) || {}).v || "";
     const opt = (list, v) => (list.some(([o]) => o === v) ? list : list.concat([[v, v]])).map(([o, l]) => `<option value="${esc(o)}"${o === v ? " selected" : ""}>${esc(l)}</option>`).join("");
     const tick = [["", "–"], ["✓", "✓ OK"], ["X", "✗ Fault"]], yn = [["", "–"], ["Yes", "Yes"], ["No", "No"]], hl = [["", "–"], ["H", "H"], ["L", "L"]];
-    const cls = (k, v) => v === "✓" || (v === "No" && /damage|Noises/i.test(k)) || (v === "Yes" && /^(Vehicle starts|Running well)$/.test(k)) ? "ok"
-      : v === "X" || (v === "Yes" && /damage|Noises/i.test(k)) || (v === "No" && /^(Vehicle starts|Running well)$/.test(k)) ? "bad" : "";
+    const cls = (k, v) => v === "✓" || (v === "No" && /damage|Noises|other fault/i.test(k)) || (v === "Yes" && /^(Vehicle starts|Running well)$/.test(k)) ? "ok"
+      : v === "X" || (v === "Yes" && /damage|Noises|other fault/i.test(k)) || (v === "No" && /^(Vehicle starts|Running well)$/.test(k)) ? "bad" : "";
     const sel = f => `<div class="ceitem"><span>${esc(f.k)}</span><select data-k="${esc(f.k)}" class="${cls(f.k, f.v)}">${opt(f.type === "tick" ? tick : f.type === "hl" ? hl : yn, f.v)}</select></div>`;
-    const inp = f => f.k === "Check type" ? `<label>${esc(f.k)}<select data-k="${esc(f.k)}">${opt([["Weekly", "Weekly"], ["Before service", "Before service"], ["After service", "After service"], ["Other", "Other"]], f.v)}</select></label>` : `<label>${esc(f.k)}<input data-k="${esc(f.k)}" type="${f.type === "date" ? "date" : f.k === "Km" ? "number" : "text"}" value="${esc(f.v)}"></label>`;
+    const inp = f => f.k === "Check type" ? `<label>${esc(f.k)}<select data-k="${esc(f.k)}">${opt([["Weekly", "Weekly"], ["Before service", "Before service"], ["After service", "After service"], ["Other", "Other"], ["Fault report", "Fault report"]], f.v)}</select></label>` : `<label>${esc(f.k)}<input data-k="${esc(f.k)}" type="${f.type === "date" ? "date" : f.k === "Km" ? "number" : "text"}" value="${esc(f.v)}"></label>`;
     const area = (k, rows) => `<label>${esc(k)}<textarea data-k="${esc(k)}" rows="${rows}">${esc(val(k))}</textarea></label>`;
     const lines = F.filter(f => f.type === "date" || f.type === "line");
     const starts = F.filter(f => /^(Vehicle starts|Running well|Knows why)/.test(f.k));

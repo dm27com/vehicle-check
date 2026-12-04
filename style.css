@@ -200,3 +200,11 @@ main.is-home{padding-top:0}
 .lmore{margin:4px 0 10px;border-radius:12px}
 .lmore.err{outline:2px solid var(--bad,#dc2626);outline-offset:4px}
 .lrm{color:var(--bad,#dc2626)!important;text-decoration:none!important}
+/* "Report a fault" button and form */
+.bigbtn.fault{border:1.5px solid #f3c2c2;background:#fff7f7}
+.bigbtn.fault .ico{background:#fde3e3!important}
+.bigbtn.fault b{color:#b42318}
+.fentry{margin-bottom:12px}
+.fentry select{width:100%;margin:6px 0 10px}
+.fentry .subq{display:flex;justify-content:space-between;align-items:center}
+#fmore{margin-bottom:12px}

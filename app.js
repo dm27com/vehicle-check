@@ -149,12 +149,39 @@
     return (sp ? [{ it: START_IT, note: sp }] : [])
       .concat(...ITEMS.filter(it => f.items[it.id] && isBad(f.items[it.id].v)).map(it => {
         const a = f.items[it.id];
+        if (it.multi === "other") return (a.faults && a.faults.length ? a.faults : [{ note: a.note || "" }]).map((x, k) =>
+          ({ it: { id: it.id, en: "Other fault" + (k ? " " + (k + 1) : ""), pt: "Outra avaria" + (k ? " " + (k + 1) : "") }, note: x.note || "" }));
         if (it.multi !== "lights") return [{ it, note: a.note || "" }];
         const fl = (a.faults || []).filter(x => x.id);
         return fl.length ? fl.map(x => { const L = LIGHTS.find(l => l.id === x.id) || { en: x.id, pt: x.id };
           return { it: { id: it.id, en: it.en + " – " + L.en, pt: it.pt + " – " + L.pt }, note: x.note || "" }; }) : [{ it, note: a.note || "" }];
       }));
   }
+  // ---------- quick fault report: turned into a check form that only has the faulty items, so it flags exactly like a check ----------
+  const FAULT_REPORT = "Fault report";
+  function faultOptions() {
+    const o = [["start_no", t("faultStartNo")], ["start_run", t("faultStartRun")]];
+    ITEMS.filter(it => it.id !== "other_fault").forEach(it => {
+      if (it.multi === "lights") LIGHTS.forEach(l => o.push(["lights:" + l.id, itemName(it) + " – " + (lang === "pt" ? l.pt : l.en)]));
+      else o.push([it.id, itemName(it)]);
+    });
+    o.push(["other", t("faultOther")]);
+    return o;
+  }
+  function faultToCheck(f) {
+    const items = {};
+    (f.faults || []).filter(x => x.w).forEach(x => {
+      const note = x.note || "", ph = x.photos || [];
+      if (x.w === "start_no") items.starts = { v: "no", why: "yes", note, photos: ph };
+      else if (x.w === "start_run") items.starts = { v: "yes", run: "no", note, photos: ph };
+      else if (x.w.startsWith("lights:")) { const a = items.lights = items.lights || { v: "bad", faults: [], more: "no", photos: [] }; a.faults.push({ id: x.w.slice(7), note }); a.photos = a.photos.concat(ph); }
+      else if (x.w === "other") { const a = items.other_fault = items.other_fault || { v: "yes", faults: [], more: "no", photos: [] }; a.faults.push({ note }); a.photos = a.photos.concat(ph); }
+      else { const it = ITEMS.find(i => i.id === x.w); if (it) items[it.id] = { v: it.kind === "yesno" ? "yes" : "bad", note, photos: ph }; }
+    });
+    return Object.assign({}, f, { type: "check", checkType: "fault", items, inspector2: "", remarks: f.remarks || "" });
+  }
+  const asCheck = f => f.type === "fault" ? faultToCheck(f) : f;
+
   function warningsOf(f) {
     const w = [];
     [["inspExp", "Inspection"], ["licExp", "Imposto"], ["insExp", "Insurance"]].forEach(([k, n]) => {
@@ -166,12 +193,12 @@
   }
   const b64 = dataUrl => dataUrl.split(",")[1];
   function buildPayload(rec) {
-    const f = rec.form, photos = [];
-    const base = { key: CFG.APP_KEY, id: rec.id, kind: rec.type, version: CFG.VERSION, edit: !!rec.edit };
-    if (rec.type === "check") {
+    const f = asCheck(rec.form), photos = [], isCheck = rec.type === "check" || rec.type === "fault";
+    const base = { key: CFG.APP_KEY, id: rec.id, kind: isCheck ? "check" : rec.type, version: CFG.VERSION, edit: !!rec.edit };
+    if (isCheck) {
       const defects = defectsOf(f), warnings = warningsOf(f);
       const row = {
-        "Submission ID": rec.id, "Check type": f.checkType === "preservice" ? "Before service" : f.checkType === "postservice" ? "After service" : f.checkType === "other" ? "Other" : "Weekly",
+        "Submission ID": rec.id, "Check type": f.checkType === "preservice" ? "Before service" : f.checkType === "postservice" ? "After service" : f.checkType === "other" ? "Other" : f.checkType === "fault" ? FAULT_REPORT : "Weekly",
         "Check type – other": f.checkType === "other" ? (f.otherWhat || "") : "",
         "Work done": f.checkType === "postservice" ? (f.workDone || "") : "",
         "Date": f.date, "Department": f.department, "Vehicle": f.vehicle, "Matrícula": (f.matricula || "").toUpperCase(),
@@ -251,6 +278,7 @@
   function stripPhotos(f) {
     const c = JSON.parse(JSON.stringify(f)); let n = (c.remarkPhotos || []).length; c.remarkPhotos = [];
     if (c.items) Object.values(c.items).forEach(a => { n += (a.photos || []).length; a.photos = []; });
+    if (c.faults) c.faults.forEach(a => { n += (a.photos || []).length; a.photos = []; });
     return { form: c, photos: n };
   }
   async function startEdit(id) {
@@ -273,6 +301,7 @@
     document.documentElement.lang = lang;
     updateNet();
     if (h === "check") return openForm("check");
+    if (h === "fault") return openForm("fault");
     if (h === "service" && MODE === "supervisor") return openForm("service");
     if (h === "done" && lastDone) return renderDone();
     form = null; renderHome();
@@ -293,10 +322,11 @@
         <p>${MODE === "supervisor" ? t("heroSubSup") : t("heroSub")}</p>
       </div>
       <button class="bigbtn main" data-go="check"><span class="ico"><img src="${BASE}icons/vehicle.png" alt=""></span><span><b>${t("newCheck")}</b><small>${t("newCheckSub")}</small></span></button>
+      <button class="bigbtn fault" data-go="fault"><span class="ico">⚠️</span><span><b>${t("reportFault")}</b><small>${t("reportFaultSub")}</small></span></button>
       ${MODE === "supervisor" ? `<button class="bigbtn" data-go="service"><span class="ico">🔧</span><span><b>${t("newService")}</b><small>${t("newServiceSub")}</small></span></button>` : ""}
       <div class="card pending" id="pendingBox"><div><div class="n">0</div><div class="lbl"></div></div><button class="btn sec">${t("sendNow")}</button></div>
       ${hist.length ? `<h2>${t("recent")}</h2><div class="card list">${hist.map(h => `
-        <div class="row"><span><b>${esc(h.label)}</b><br><small>${esc(h.date)} · ${h.type === "service" ? "🔧" : "🚐"}${h.defects ? ` · <span style="color:var(--bad)">${t("defectsFound", { n: h.defects })}</span>` : ""}</small></span>
+        <div class="row"><span><b>${esc(h.label)}</b><br><small>${esc(h.date)} · ${h.type === "service" ? "🔧" : h.type === "fault" ? "⚠️" : "🚐"}${h.defects ? ` · <span style="color:var(--bad)">${t("defectsFound", { n: h.defects })}</span>` : ""}</small></span>
         <span class="rowend"><span class="tag ${h.status === "sent" ? "ok" : "q"}">${h.status === "sent" ? t("sent") : t("notSent")}</span>${h.edits ? `<small class="edited">${t("edited")}</small>` : ""}
         ${canEdit(h) ? `<button class="editbtn" data-edit="${esc(h.id)}">✏️ ${t("edit")}</button>` : ""}</span></div>`).join("")}</div>` : ""}
       <div class="logo-foot">DM27 Fleet · dm27.com</div></div>`;
@@ -313,6 +343,10 @@
       date: today(), vehicle: "", matricula: "", km: "", nextService: "", inspExp: "", licExp: "", insExp: "",
       items: {}, remarks: "", remarkPhotos: [] };
   }
+  function blankFault() {
+    const p = prefs.get();
+    return { type: "fault", date: today(), vehicle: "", matricula: "", km: "", department: p.depts[0] || "", inspector1: ls.get("me", ""), faults: [{}], more: "", items: {}, remarks: "", remarkPhotos: [] };
+  }
   function blankService() {
     return { type: "service", jobType: "", date: today(), vehicle: "", matricula: "", km: "", workshop: "", enteredBy: ls.get("me", ""), parts: {}, tyres: {}, tyresOpen: false, remarks: "", remarkPhotos: [] };
   }
@@ -320,9 +354,9 @@
     if (!form || form.type !== type) {
       const ed = await DB.get("drafts", "edit");
       const d = ed && ed.type === type ? ed : await DB.get("drafts", type);
-      if (d) { form = d; setTimeout(() => { if (location.hash === "#/" + type) toast(t("resume")); }, 300); } else form = type === "check" ? blankCheck() : blankService();
+      if (d) { form = d; setTimeout(() => { if (location.hash === "#/" + type) toast(t("resume")); }, 300); } else form = type === "check" ? blankCheck() : type === "fault" ? blankFault() : blankService();
     }
-    type === "check" ? renderCheck() : renderService();
+    type === "check" ? renderCheck() : type === "fault" ? renderFault() : renderService();
   }
   let saveT;
   const draftKey = f => f.editOf ? "edit" : f.type;
@@ -379,6 +413,7 @@
       <div class="nostart-note ${noStart(f) ? "" : "hidden"}" id="noStartNote">ℹ️ ${t("noStartNote")}</div>
       ${ITEMS.map((it, i) => itemHtml(it, i + 1)).join("")}
       <h2>${t("remarks")}</h2>
+      <div class="help" style="margin:-4px 0 10px">💡 ${t("remarksNotFault")}</div>
       <div class="card"><textarea name="remarks" rows="4" placeholder="${t("remarksPh")}">${esc(f.remarks)}</textarea>${photoStrip(f.remarkPhotos, "remarks")}</div>
       <div class="stop">⛔ ${t("stopWork")}</div>
       <div style="text-align:center"><button class="linkbtn" id="clearBtn">${form.editOf ? t("cancelEdit") : t("clear")}</button></div>
@@ -440,7 +475,7 @@
       ${it.extra === "hl" ? `<div class="hl">${t("level")}: <button type="button" data-hl="H" class="${a.hl === "H" ? "on" : ""}">H</button><button type="button" data-hl="L" class="${a.hl === "L" ? "on" : ""}">L</button></div>` : ""}
       ${it.extra === "expiry" ? `<label class="f sub" style="margin-bottom:0"><span>${t("expiry")}</span><input type="date" data-expiry value="${esc(a.expiry || "")}"><div class="exp-warn" data-warn="ext"></div></label>` : ""}
       <div class="sub badbox ${isBad(a.v) ? "" : "hidden"}">
-        ${it.multi === "lights" ? `<div class="lfaults">${lightFaultsHtml(a)}</div>` : `<textarea rows="2" data-note placeholder="${esc(noteLabel)}">${esc(a.note || "")}</textarea>`}
+        ${it.multi === "lights" ? `<div class="lfaults">${lightFaultsHtml(a)}</div>` : it.multi === "other" ? `<div class="ofaults">${otherFaultsHtml(a)}</div>` : `<textarea rows="2" data-note placeholder="${esc(noteLabel)}">${esc(a.note || "")}</textarea>`}
         ${photoStrip(a.photos, it.id)}
       </div>
     </div>`;
@@ -473,6 +508,27 @@
     });
   }
 
+  // ---------- "Any other fault?": one or more faults not on the list, each flagged like the other items ----------
+  function otherFaultsHtml(a) {
+    const fl = a.faults && a.faults.length ? a.faults : [{}];
+    return fl.map((x, k) => `<div class="lfault" data-k="${k}">
+        <div class="subq">${t("faultOther")}${fl.length > 1 ? " " + (k + 1) : ""}${k ? ` <button type="button" class="linkbtn lrm" data-orm="${k}">✕ ${t("removeLight")}</button>` : ""}</div>
+        <textarea rows="2" data-onote="${k}" placeholder="${esc(t("faultNote"))}">${esc(x.note || "")}</textarea></div>`).join("") +
+      `<div class="lmore"><div class="subq">${t("anotherFault")}</div>${ynButtons("omore", a.more)}</div>`;
+  }
+  function bindOther(el) {
+    const a = () => (form.items.other_fault = form.items.other_fault || {});
+    const box = $(".ofaults", el); if (!box) return;
+    if (!a().faults || !a().faults.length) a().faults = [{}];
+    const redraw = () => { box.innerHTML = otherFaultsHtml(a()); bindOther(el); saveDraft(); };
+    $$("[data-onote]", box).forEach(n => n.oninput = () => { a().faults[+n.dataset.onote].note = n.value; n.classList.remove("err"); saveDraft(); });
+    $$("[data-orm]", box).forEach(b => b.onclick = () => { a().faults.splice(+b.dataset.orm, 1); a().more = ""; redraw(); });
+    $$("[data-omore]", box).forEach(b => b.onclick = () => {
+      if (b.dataset.omore === "yes") { a().faults.push({}); a().more = ""; redraw(); const n = $$("[data-onote]", box).pop(); n && n.focus(); }
+      else { a().more = "no"; redraw(); }
+    });
+  }
+
   function bindItem(el) {
     const id = el.dataset.item, it = ITEMS.find(x => x.id === id);
     const a = () => (form.items[id] = form.items[id] || {});
@@ -482,7 +538,7 @@
       $$("[data-v]", el).forEach(x => x.classList.toggle("on", x === b));
       el.classList.toggle("isbad", isBad(a().v)); el.classList.toggle("isok", !isBad(a().v)); el.classList.remove("err");
       $(".badbox", el).classList.toggle("hidden", !isBad(a().v));
-      if (isBad(a().v) && $("[data-note]", el)) setTimeout(() => $("[data-note]", el).focus(), 50);
+      if (isBad(a().v) && $("[data-note], [data-onote]", el)) setTimeout(() => $("[data-note], [data-onote]", el).focus(), 50);
       updateProgress(); saveDraft();
     });
     $$("[data-hl]", el).forEach(b => b.onclick = () => { a().hl = b.dataset.hl; $$("[data-hl]", el).forEach(x => x.classList.toggle("on", x === b)); saveDraft(); });
@@ -490,6 +546,7 @@
     if (ex) { ex.onchange = ex.oninput = () => { a().expiry = ex.value; showExpiry("ext"); saveDraft(); }; showExpiry("ext"); }
     const nt = $("[data-note]", el); if (nt) nt.oninput = e => { a().note = e.target.value; e.target.classList.remove("err"); saveDraft(); };
     if (it && it.multi === "lights") bindLights(el);
+    if (it && it.multi === "other") bindOther(el);
   }
 
   function showExpiry(k) {
@@ -598,7 +655,7 @@
     const cb = $("#clearBtn");
     if (cb) cb.onclick = async () => {
       if (form.editOf) { if (!confirm(t("cancelEditQ"))) return; await DB.del("drafts", "edit"); form = null; location.hash = "#/"; return; }
-      if (!confirm(t("discard"))) return; await DB.del("drafts", form.type); form = null; openForm(location.hash.includes("service") ? "service" : "check"); scrollTo(0, 0);
+      if (!confirm(t("discard"))) return; await DB.del("drafts", form.type); form = null; openForm(location.hash.includes("service") ? "service" : location.hash.includes("fault") ? "fault" : "check"); scrollTo(0, 0);
     };
   }
   function fillFromVehicle(m) {
@@ -610,6 +667,7 @@
   }
   const photoArr = key => {
     if (key === "remarks") return form.remarkPhotos = form.remarkPhotos || [];
+    if (key.startsWith("flt:")) { const x = form.faults[+key.slice(4)]; return x.photos = x.photos || []; }
     const a = form.items[key] = form.items[key] || {}; return a.photos = a.photos || [];
   };
   async function onPhoto(e) {
@@ -662,6 +720,10 @@
         });
         if (!fl.length) { first = first || el; errs.push(t("mLightPick")); }
         else if (fl[fl.length - 1].id && a.more !== "no" && fl.length < LIGHTS.length) { const m = $(".lmore", el); m && m.classList.add("err"); first = first || m || el; errs.push(t("mLightMore")); }
+      } else if (a && isBad(a.v) && it.multi === "other") {
+        const fl = a.faults || [], el = $("#it-" + it.id);
+        fl.forEach((x, k) => { if (!String(x.note || "").trim()) { const n = $(`[data-onote="${k}"]`, el); n && n.classList.add("err"); first = first || n || el; errs.push(t("mComment", { item: itemName(it) })); } });
+        if (a.more !== "no") { const m = $(".ofaults .lmore", el); m && m.classList.add("err"); first = first || m || el; errs.push(t("mFaultMore")); }
       } else if (a && isBad(a.v) && !String(a.note || "").trim()) { const n = $("#it-" + it.id + " [data-note]"); n.classList.add("err"); first = first || n; errs.push(t("mComment", { item: itemName(it) })); }
       if (a && a.v === "ok" && it.extra === "expiry" && !a.expiry) { const n = $("#it-" + it.id + " [data-expiry]"); n.classList.add("err"); first = first || n; errs.push(itemName(it) + " – " + t("expiry")); }
       if (a && a.v === "ok" && it.extra === "hl" && !a.hl) { const n = $("#it-" + it.id); n.classList.add("err"); first = first || n; errs.push(itemName(it) + " – " + t("level") + " H / L"); }
@@ -679,7 +741,7 @@
     await DB.del("drafts", draftKey(f));
     if (f.type === "check") prefs.learn(f);
     if (f.inspector1 || f.enteredBy) ls.set("me", f.inspector1 || f.enteredBy);
-    const defects = f.type === "check" ? defectsOf(f).length : 0;
+    const defects = f.type === "check" || f.type === "fault" ? defectsOf(asCheck(f)).length : 0;
     const sp = stripPhotos(f); delete sp.form.editOf; delete sp.form.prevPhotos;
     history.add({ id: rec.id, type: f.type, label: [f.vehicle, (f.matricula || "").toUpperCase()].filter(Boolean).join(" · "), date: f.date, defects, status: "queued",
       firstSent: prev ? (prev.firstSent || prev.created) : rec.created, created: rec.created, edits: prev ? (prev.edits || 0) + 1 : 0,
@@ -730,6 +792,66 @@
   }
 
   // ---------- service record ----------
+  // ---------- quick fault report form ----------
+  function faultEntriesHtml(f) {
+    const opts = faultOptions(), fl = f.faults && f.faults.length ? f.faults : (f.faults = [{}]);
+    return fl.map((x, k) => {
+      const taken = fl.filter((y, j) => j !== k && y.w && y.w !== "other").map(y => y.w)
+        .concat(fl.some((y, j) => j !== k && y.w === "start_no") ? ["start_run"] : [], fl.some((y, j) => j !== k && y.w === "start_run") ? ["start_no"] : []);
+      return `<div class="card fentry" data-k="${k}">
+        <div class="subq"><b>${t("faultWhat")}${fl.length > 1 ? " (" + (k + 1) + ")" : ""}</b>${k ? ` <button type="button" class="linkbtn lrm" data-frm="${k}">✕ ${t("removeLight")}</button>` : ""}</div>
+        <select data-fsel="${k}"><option value="">${t("faultChoose")}</option>${opts.filter(o => !taken.includes(o[0])).map(o => `<option value="${o[0]}"${o[0] === x.w ? " selected" : ""}>${esc(o[1])}</option>`).join("")}</select>
+        ${x.w ? `<textarea rows="3" data-fnote="${k}" placeholder="${esc(x.w === "other" ? t("faultOtherNote") : t("faultNote"))}">${esc(x.note || "")}</textarea>${photoStrip(x.photos, "flt:" + k)}` : ""}
+      </div>`;
+    }).join("") + (fl[fl.length - 1].w ? `<div class="card lmore" id="fmore"><div class="subq"><b>${t("anotherFault")}</b></div>${ynButtons("fmore", f.more)}</div>` : "");
+  }
+  function bindFaults() {
+    const box = $("#faultBox"); if (!box) return;
+    const f = form, redraw = focus => { box.innerHTML = faultEntriesHtml(f); bindFaults(); if (focus) { const n = $(focus, box); n && n.focus(); } saveDraft(); };
+    $$("[data-fsel]", box).forEach(s => s.onchange = () => { const k = +s.dataset.fsel; f.faults[k].w = s.value; s.classList.remove("err"); redraw(s.value ? `[data-fnote="${k}"]` : null); });
+    $$("[data-fnote]", box).forEach(n => n.oninput = () => { f.faults[+n.dataset.fnote].note = n.value; n.classList.remove("err"); saveDraft(); });
+    $$("[data-frm]", box).forEach(b => b.onclick = () => { f.faults.splice(+b.dataset.frm, 1); f.more = ""; redraw(); });
+    $$("[data-fmore]", box).forEach(b => b.onclick = () => {
+      if (b.dataset.fmore === "yes") { f.faults.push({}); f.more = ""; redraw(`[data-fsel="${f.faults.length - 1}"]`); }
+      else { f.more = "no"; redraw(); }
+    });
+  }
+  function renderFault() {
+    view.classList.remove("is-home");
+    view.innerHTML = `
+      ${vehicleDatalists()}
+      <div id="errBox"></div>
+      ${editBanner()}
+      <h2>${t("details")}</h2>
+      <div class="card">
+        ${regPicker()}
+        <div class="two">${field("km", t("km"), "number", 'inputmode="numeric" min="0"')}${field("vehicle", t("vehicle"), "text", 'list="dl-veh" autocomplete="off"')}</div>
+        <div class="two">${field("date", t("date"), "date")}${field("department", t("department"), "text", 'list="dl-depts" autocomplete="off"')}</div>
+        ${field("inspector1", t("yourName"), "text", 'list="dl-names" autocapitalize="characters" autocomplete="off"')}
+      </div>
+      <h2>${t("faultsH")}</h2>
+      <div class="help" style="margin:-4px 0 10px">${t("faultHelp")}</div>
+      <div id="faultBox">${faultEntriesHtml(form)}</div>
+      <div class="stop">⛔ ${t("stopWork")}</div>
+      <div style="text-align:center"><button class="linkbtn" id="clearBtn">${form.editOf ? t("cancelEdit") : t("clear")}</button></div>
+      <div class="footer"><button class="btn" id="submitBtn">${form.editOf ? t("saveChanges") : t("submitFault")}</button></div>`;
+    bindCommon(); bindFaults();
+    $("#submitBtn").onclick = submitFault;
+  }
+  async function submitFault() {
+    const f = form, errs = [];
+    let first = req(["matricula", "km", "vehicle", "date", "inspector1"], errs,
+      { matricula: t("matricula"), km: t("km"), vehicle: t("vehicle"), date: t("date"), inspector1: t("yourName") });
+    const opts = faultOptions(), fl = f.faults || [];
+    fl.forEach((x, k) => {
+      if (!x.w) { const s = $(`[data-fsel="${k}"]`); s && s.classList.add("err"); first = first || s; errs.push(t("mFaultPick")); }
+      else if (!String(x.note || "").trim()) { const n = $(`[data-fnote="${k}"]`); n && n.classList.add("err"); first = first || n; errs.push(t("mFaultNote", { item: (opts.find(o => o[0] === x.w) || [, x.w])[1] })); }
+    });
+    if (fl.length && fl[fl.length - 1].w && f.more !== "no") { const m = $("#fmore"); m && m.classList.add("err"); first = first || m; errs.push(t("mFaultMore")); }
+    if (errs.length) return showErrors(errs, first);
+    await finish();
+  }
+
   function renderService() {
     view.classList.remove("is-home");
     const f = form;
@@ -798,10 +920,10 @@
 
   // ---------- done + WhatsApp ----------
   function shareText(rec) {
-    const f = rec.form, L = rec.lang, tt = k => T[L][k];
+    const f = asCheck(rec.form), L = rec.lang, tt = k => T[L][k];
     const lines = [];
-    if (rec.type === "check") {
-      lines.push(tt("waHeader") + (f.checkType === "preservice" ? " (" + tt("preService") + ")" : f.checkType === "postservice" ? " (" + tt("postService") + ")" : f.checkType === "other" ? " (" + (f.otherWhat || tt("otherCheck")) + ")" : ""));
+    if (rec.type === "check" || rec.type === "fault") {
+      lines.push(rec.type === "fault" ? tt("waFault") : tt("waHeader") + (f.checkType === "preservice" ? " (" + tt("preService") + ")" : f.checkType === "postservice" ? " (" + tt("postService") + ")" : f.checkType === "other" ? " (" + (f.otherWhat || tt("otherCheck")) + ")" : ""));
       if (f.checkType === "postservice" && f.workDone) { lines.push(""); lines.push(tt("workDone") + ": " + f.workDone); lines.push(""); }
       lines.push(`${f.vehicle} · ${(f.matricula || "").toUpperCase()}`);
       lines.push(`${tt("date")}: ${f.date} · ${tt("km")}: ${f.km}`);
@@ -828,6 +950,7 @@
   function allPhotos(rec) {
     const f = rec.form, out = [...(f.remarkPhotos || [])];
     if (f.items) Object.values(f.items).forEach(a => (a.photos || []).forEach(p => out.push(p)));
+    if (f.faults) f.faults.forEach(a => (a.photos || []).forEach(p => out.push(p)));
     return out;
   }
   async function share(rec) {
@@ -842,15 +965,15 @@
   }
   function renderDone() {
     view.classList.remove("is-home");
-    const { rec, status } = lastDone, f = rec.form;
-    const d = rec.type === "check" ? defectsOf(f) : [];
+    const { rec, status } = lastDone, f = asCheck(rec.form);
+    const d = rec.type === "check" || rec.type === "fault" ? defectsOf(f) : [];
     view.innerHTML = `<div class="done">
       <div class="big">${d.length ? "⚠️" : "✅"}</div>
-      <h1>${rec.edit ? t("editSavedTitle") : t("savedTitle")}</h1>
+      <h1>${rec.edit ? t("editSavedTitle") : rec.type === "fault" ? t("faultSaved") : t("savedTitle")}</h1>
       <p class="donemsg">${status === "sent" ? t("savedSent") : t("savedQueued")}</p>
       <div class="card summary">
         <b>${esc(f.vehicle || "")} · ${esc((f.matricula || "").toUpperCase())}</b><br><small>${esc(f.date)} · ${esc(f.km)} km</small>
-        ${rec.type === "check" ? `<p style="margin:10px 0 0;font-weight:700;color:${d.length ? "var(--bad)" : "var(--ok)"}">${d.length ? t("defectsFound", { n: d.length }) : t("allOk")}</p>
+        ${rec.type === "check" || rec.type === "fault" ? `<p style="margin:10px 0 0;font-weight:700;color:${d.length ? "var(--bad)" : "var(--ok)"}">${d.length ? t("defectsFound", { n: d.length }) : t("allOk")}</p>
           ${d.length ? `<ul style="margin:6px 0 0 18px;padding:0">${d.map(x => `<li>${esc(itemName(x.it))}: ${esc(x.note)}</li>`).join("")}</ul>` : ""}` : ""}
       </div>
       ${d.length ? `<div class="stop">⛔ ${t("stopWork")}</div>` : ""}

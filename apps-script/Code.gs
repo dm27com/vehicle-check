@@ -264,7 +264,7 @@ function formatRow_(sh, r, h, vals, obj) {
   const ei = h.indexOf("Edits");
   if (ei >= 0 && Number(obj["Edits"]) > 0) sh.getRange(r, ei + 1).setBackground("#e8f0fe").setFontWeight("bold");
   if (sh.getName() === "Edit Log") { sh.getRange(r, h.indexOf("Changes") + 1).setWrap(true); return; }
-  h.forEach(function (k, i) { if (vals[i] === "X" || (vals[i] === "Yes" && /damage|Noises/i.test(k)) || (vals[i] === "No" && /^(Vehicle starts|Running well)$/.test(k))) sh.getRange(r, i + 1).setBackground("#fdeaea").setFontColor("#c62828").setFontWeight("bold"); });
+  h.forEach(function (k, i) { if (vals[i] === "X" || (vals[i] === "Yes" && /damage|Noises|other fault/i.test(k)) || (vals[i] === "No" && /^(Vehicle starts|Running well)$/.test(k))) sh.getRange(r, i + 1).setBackground("#fdeaea").setFontColor("#c62828").setFontWeight("bold"); });
 }
 
 function photoLink_(links, folder) {
@@ -273,6 +273,9 @@ function photoLink_(links, folder) {
 }
 
 // Edit: update this check's defect rows, keeping the workshop's Status / Action taken.
+// "Check type" of a quick fault report from the driver app (saved on the Checklists tab so it flags faults like a check)
+const FAULT_REPORT = "Fault report";
+
 function updateDefects_(ss, body, byRef, folder, now) {
   const dsh = getSheet_(ss, "Defects"), h = headers_(dsh);
   const idCol = h.indexOf("Submission ID"), itemCol = h.indexOf("Item");
@@ -697,7 +700,9 @@ function fleetState_(ss) {
     v.why = (v.status === "OVERDUE" || v.status === "Due soon") ? (byKm && byDate ? "km & date" : byKm ? "km" : byDate ? "date" : "") : "";
     v.label = v.status + (v.why ? " – " + v.why : "");
     v.checks.sort(function (a, b) { return (a.date || 0) - (b.date || 0); });
-    v.lastCheck = v.checks.length ? v.checks[v.checks.length - 1].date : null;
+    // a driver's fault report flags problems like a check but is not the vehicle's check
+    const realChecks = v.checks.filter(function (c) { return c.type !== FAULT_REPORT; });
+    v.lastCheck = realChecks.length ? realChecks[realChecks.length - 1].date : null;
   });
   return { set: set, today: today, list: fleet.map(function (f) { return byReg[normReg_(f["Matrícula"])]; }), byReg: byReg };
 }
@@ -1479,7 +1484,7 @@ function whatsappCheck_(ss, body, row) {
   const reg = String(row["Matrícula"] || ""), problems = (body.defects || []).map(function (x) { return x.row; });
   const noStart = row["Vehicle starts"] === "No";
   const lines = [
-    (noStart ? "⛔" : problems.length ? "⚠️" : "✅") + " *Vehicle check – " + reg + "*",
+    (noStart ? "⛔" : problems.length ? "⚠️" : "✅") + " *" + (row["Check type"] === FAULT_REPORT ? "Fault report" : "Vehicle check") + " – " + reg + "*",
     [row["Vehicle"], row["Department"]].filter(String).join(" · "),
     [typeTxt_(row, "Check type"), dt ? Utilities.formatDate(dt, tz, "dd/MM/yyyy") : "", row["Km"] !== "" && row["Km"] !== undefined ? fmtNum_(row["Km"]) + " km" : ""].filter(String).join(" · "),
     "By: " + [row["Inspector"], row["Second person (lights)"]].filter(String).join(" / ")
@@ -1523,7 +1528,7 @@ function notifyController_(ss, body, row, isEdit, folder, byRef) {
     const problems = (body.defects || []).map(function (x) { return x.row; });
     const noStart = row["Vehicle starts"] === "No";
     const flag = noStart ? "WILL NOT START" : problems.length ? problems.length + " problem" + (problems.length > 1 ? "s" : "") : "All OK";
-    subj = (problems.length ? "⚠ " : "✓ ") + "Vehicle check " + reg + " – " + flag + (isEdit ? " (edited)" : "");
+    subj = (problems.length ? "⚠ " : "✓ ") + (row["Check type"] === FAULT_REPORT ? "Fault report " : "Vehicle check ") + reg + " – " + flag + (isEdit ? " (edited)" : "");
     banner = noStart ? ["#c62828", "⛔ Vehicle will not start"] : problems.length ? ["#c62828", "⚠ " + flag + " found"] : ["#1e8e4e", "✓ All OK"];
     h += line("Vehicle", esc_(reg + (veh ? " – " + veh : "")));
     h += line("Site / department", esc_(row["Department"]));
@@ -1827,7 +1832,7 @@ function checkSheetHtml_(ss, id) {
     "Livrete & Título", "Insurance disc on windscreen", "Inspection disc on windscreen", "Imposto disc on windscreen", "Fire extinguisher"];
   const val = function (k) { const x = c[k]; return x instanceof Date ? fmtDate_(x) : String(x === null || x === undefined ? "" : x); };
   const probs = String(c["Problem details"] || "").split("\n").filter(String);
-  const bad = function (k, x) { return x === "X" || (x === "Yes" && /damage|Noises/i.test(k)) || (x === "No" && /^(Vehicle starts|Running well)$/.test(k)); };
+  const bad = function (k, x) { return x === "X" || (x === "Yes" && /damage|Noises|other fault/i.test(k)) || (x === "No" && /^(Vehicle starts|Running well)$/.test(k)); };
   // the three old light items were merged into "Lights" (Dec 2026): show whichever this check has, not empty rows
   const oldLights = ["Headlights & side lights", "Turn signals & hazards", "Tail / brake / reverse lights", "Lights"];
   const rest = t.h.filter(function (k) { return head.indexOf(k) < 0 && skip.indexOf(k) < 0 && k && !(oldLights.indexOf(k) >= 0 && !val(k)); });
@@ -1986,7 +1991,7 @@ function printables_(ss, p) {
 const CHECK_LOCKED_ = ["Received", "Submission ID", "Submitted on phone", "App language", "Photos", "Edits", "Last edited", "Result", "Problems", "Warnings", "Matrícula", "Vehicle"];
 const CHECK_TEXT_ = ["Problem details", "Remarks", "Work done", "Controller notes", "Faults closed"];
 const CHECK_DATES_ = ["Date", "Inspection expires", "Imposto expires", "Insurance expires"];
-const badCheckVal_ = function (k, x) { return x === "X" || (x === "Yes" && /damage|Noises/i.test(k)) || (x === "No" && /^(Vehicle starts|Running well)$/.test(k)); };
+const badCheckVal_ = function (k, x) { return x === "X" || (x === "Yes" && /damage|Noises|other fault/i.test(k)) || (x === "No" && /^(Vehicle starts|Running well)$/.test(k)); };
 
 /** The fields of one check, typed for the controller's edit form (tick / yesno / hl / date / text / line). */
 function checkFields_(ss, t, c) {
