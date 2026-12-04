@@ -30,6 +30,13 @@ const DEFECT_HEADERS = ["Received", "Submission ID", "Date", "Vehicle", "Matríc
 // ---------------------------------------------------------------- web endpoints
 function doGet(e) {
   const p = (e && e.parameter) || {};
+  READ_MEMO_ = {};   // read-only request: read each tab once
+  if (p.action === "fleet") {   // the controller page – reports how long the server took (ms) so speed can be checked
+    const t0 = Date.now(), ss = SpreadsheetApp.getActiveSpreadsheet();
+    const login = loginFor_(ss, p.ckey);
+    if (!login) return json_({ ok: false, error: "bad controller key" });
+    try { const o = controllerData_(ss, login); o.ms = Date.now() - t0; return json_(o); } catch (err) { return json_({ ok: false, error: String(err) }); }
+  }
   // vehicle list for the phone apps: straight from the Fleet tab, so a vehicle added there shows on the phones
   if (p.action === "vehicles") {
     if (p.key !== APP_KEY) return json_({ ok: false, error: "bad key" });
@@ -573,12 +580,24 @@ function dayStart_(d) { const x = new Date(d); x.setHours(0, 0, 0, 0); return x;
 function addDays_(d, n) { const x = new Date(d); x.setDate(x.getDate() + n); return x; }
 function addMonths_(d, n) { const x = new Date(d); x.setMonth(x.getMonth() + n); return x; }
 function daysBetween_(a, b) { return Math.round((dayStart_(b) - dayStart_(a)) / 86400000); }
-function fmtDate_(d) { return d ? Utilities.formatDate(d, SpreadsheetApp.getActive().getSpreadsheetTimeZone(), "dd MMM yyyy") : ""; }
+// speed: the spreadsheet's time zone is looked up once per run, not once per date (each lookup is a slow call to Google)
+let TZ_ = null;
+function tz_() { return TZ_ || (TZ_ = SpreadsheetApp.getActive().getSpreadsheetTimeZone()); }
+function fmtDate_(d) { return d ? Utilities.formatDate(d, tz_(), "dd MMM yyyy") : ""; }
 function fmtNum_(n) { return n === null || n === undefined || n === "" ? "" : Number(n).toLocaleString("en-GB", { maximumFractionDigits: 0 }); }
 function esc_(s) { return String(s === null || s === undefined ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
 
 /** Reads a tab as objects keyed by header (plus _r = sheet row). Formulas are returned for HYPERLINK cells. */
+// speed: during a read-only request each tab is read from Google once and reused (copies, so callers can't change the shared one)
+let READ_MEMO_ = null;
 function table_(ss, name) {
+  if (READ_MEMO_) {
+    const m = READ_MEMO_["t:" + name] || (READ_MEMO_["t:" + name] = tableRead_(ss, name));
+    return { sh: m.sh, h: m.h.slice(), rows: m.rows.map(function (r) { return Object.assign({}, r); }) };
+  }
+  return tableRead_(ss, name);
+}
+function tableRead_(ss, name) {
   const sh = ss.getSheetByName(name);
   if (!sh || sh.getLastRow() < 2) return { sh: sh, h: sh ? headers_(sh) : [], rows: [] };
   const h = headers_(sh), rg = sh.getRange(2, 1, sh.getLastRow() - 1, h.length), v = rg.getValues();
@@ -586,6 +605,10 @@ function table_(ss, name) {
 }
 
 function settings_(ss) {
+  if (READ_MEMO_) return Object.assign({}, READ_MEMO_.set || (READ_MEMO_.set = settingsRead_(ss)));
+  return settingsRead_(ss);
+}
+function settingsRead_(ss) {
   const sh = ss.getSheetByName("Settings"), o = {};
   if (sh && sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 2).getValues().forEach(function (r) { o[String(r[0]).trim()] = r[1]; });
   DEFAULT_SETTINGS.forEach(function (d) { if (o[d[0]] === undefined || o[d[0]] === "") o[d[0]] = d[1]; });
@@ -1358,7 +1381,7 @@ function accountsOk_(ss, key) {
   const k = String(settings_(ss)["Accounts key"] || "");
   return k && String(key || "") === k;
 }
-function isoDate_(d) { return d ? Utilities.formatDate(d, SpreadsheetApp.getActive().getSpreadsheetTimeZone(), "yyyy-MM-dd") : ""; }
+function isoDate_(d) { return d ? Utilities.formatDate(d, tz_(), "yyyy-MM-dd") : ""; }
 /** Pulls the URL out of a =HYPERLINK("url","text") formula. */
 function linkOf_(f) { const m = /HYPERLINK\("([^"]+)"/i.exec(String(f || "")); return m ? m[1] : ""; }
 /** Same as table_ but HYPERLINK formulas in the given columns come back as their URL. */
@@ -1809,7 +1832,7 @@ function pageHead_(title, sub, ss) {
   return '<div class="hd"><img src="' + DM27F_LOGO_ + '" alt="DM27 Fleet" style="height:50px;width:auto;margin-right:10px;align-self:center"><div style="flex:1"><h1>' + esc_(title) + '</h1><div class="s">' + esc_(sub) + "</div></div>" +
     '<div class="r"><b>DM27 Fleet</b> · LBH<br>Printed ' + Utilities.formatDate(new Date(), ss.getSpreadsheetTimeZone(), "dd MMM yyyy HH:mm") + "</div></div>";
 }
-function d2_(d) { return d ? Utilities.formatDate(d, SpreadsheetApp.getActive().getSpreadsheetTimeZone(), "dd/MM/yy") : ""; }
+function d2_(d) { return d ? Utilities.formatDate(d, tz_(), "dd/MM/yy") : ""; }
 function vehiclesFor_(state, sites) {
   const order = function (a, b) { return String(a.site).localeCompare(String(b.site)) || String(a.make).localeCompare(String(b.make)) || String(a.reg).localeCompare(String(b.reg)); };
   return state.list.filter(function (v) { return v.active && (!sites || sites.indexOf(String(v.site).toLowerCase()) >= 0); }).sort(order);

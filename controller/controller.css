@@ -178,3 +178,8 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--navy2);b
 .jobcard .jcrow{color:var(--ink);font-size:14px;margin:0}
 .jobcard .linkbtn{background:none;border:0;color:var(--muted);cursor:pointer;font-size:13px;text-decoration:underline;padding:0}
 @media(max-width:700px){.jobcard .two{grid-template-columns:1fr}}
+/* data freshness note beside Refresh */
+.fresh{font-size:12px;color:var(--muted);margin-left:auto;margin-right:8px;white-space:nowrap}
+.fresh.busy{color:#b26a00}.fresh.busy::before{content:"⏳ "}
+.fresh.ok{color:#1e8e4e}.fresh.bad{color:#c62828;white-space:normal;max-width:340px}
+@media(max-width:800px){.fresh{display:block;margin:4px 0 0}}

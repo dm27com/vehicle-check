@@ -36,29 +36,48 @@
   });
 
   // ---------- loading ----------
-  async function load() {
+  // speed: the last data is kept on this PC, so the page opens at once from that copy while the Sheet is asked for fresh data
+  const hhmm = t => new Date(t).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  function fresh(txt, cls) { const f = $("#fresh"); if (f) { f.textContent = txt; f.className = "fresh " + (cls || ""); } }
+  function show(j, firstTime) {
+    DATA = j;
+    $("#loading").classList.add("hidden"); $("#gate").classList.add("hidden");
+    $("#tabs").classList.remove("hidden"); $("#reload").classList.remove("hidden");
+    const me = DATA.me || {};
+    $("#who").textContent = "DM27 Fleet · " + (me.name ? me.name + " · " : "") + (me.all ? "all groups" : (me.groups || []).join(" + "));
+    fillLists(); renderFleet(); renderRecent();
+    const ae = document.activeElement, typing = !!(ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) && ae.closest("#tab-work, #tab-reports, #jobBox"));
+    if (firstTime) { vehicleChanged(); route(); return; }
+    // fresh data arrived while the page is in use: update what is on screen without losing anything being typed
+    if (!typing) vehicleChanged();
+    const cur = ($("#tabs button.on") || {}).dataset;
+    if (cur && ["vehicle", "fleet", "recent"].includes(cur.tab) && !typing) { const y = scrollY; showTab(cur.tab); scrollTo(0, y); }
+  }
+  async function load(useSaved) {
     const ckey = store.get("ckey", "");
     if (!ckey) return showGate();
-    $("#loading").classList.remove("hidden");
+    const saved = useSaved ? store.get("data", null) : null;
+    const haveSaved = !!(saved && saved.key === ckey && saved.d && saved.d.fleet);
+    if (haveSaved) { show(saved.d, true); fresh("Saved copy from " + hhmm(saved.at) + " · updating…", "busy"); }
+    else if (!DATA) $("#loading").classList.remove("hidden");
+    else fresh("Updating…", "busy");
     try {
       const res = await fetch(CFG.ENDPOINT + "?action=fleet&ckey=" + encodeURIComponent(ckey), { redirect: "follow" });
       const j = await res.json();
-      if (!j.ok) { if (/key/.test(j.error)) { store.del("ckey"); return showGate("That key wasn't accepted. Check the Settings tab."); } throw new Error(j.error); }
-      DATA = j;
-      $("#loading").classList.add("hidden"); $("#gate").classList.add("hidden");
-      $("#tabs").classList.remove("hidden"); $("#reload").classList.remove("hidden");
-      const me = DATA.me || {};
-      $("#who").textContent = "DM27 Fleet · " + (me.name ? me.name + " · " : "") + (me.all ? "all groups" : (me.groups || []).join(" + "));
-      fillLists(); renderFleet(); renderRecent(); vehicleChanged();
-      route();
+      if (!j.ok) { if (/key/.test(j.error)) { store.del("ckey"); store.del("data"); return showGate("That key wasn't accepted. Check the Settings tab."); } throw new Error(j.error); }
+      const now = Date.now();
+      store.set("data", { key: ckey, at: now, d: j });
+      show(j, !DATA);
+      fresh("Up to date " + hhmm(now), "ok");
     } catch (e) {
+      if (DATA) { fresh("Could not update – showing the copy from " + (haveSaved ? hhmm(saved.at) : "earlier") + ". Press Refresh to try again.", "bad"); return; }
       $("#loading").innerHTML = '<span class="err">Could not reach the Sheet: ' + esc(e.message) + '</span> <button class="btn sec" onclick="location.reload()">Try again</button>';
     }
   }
   function showGate(msg) {
     $("#loading").classList.add("hidden"); $("#gate").classList.remove("hidden"); $("#gateMsg").textContent = msg || "";
   }
-  $("#gateForm").addEventListener("submit", e => { e.preventDefault(); store.set("ckey", $("#ckey").value.trim()); $("#gate").classList.add("hidden"); load(); });
+  $("#gateForm").addEventListener("submit", e => { e.preventDefault(); store.set("ckey", $("#ckey").value.trim()); $("#gate").classList.add("hidden"); load(true); });
   $("#reload").addEventListener("click", () => load());
 
   // ---------- tabs ----------
@@ -601,5 +620,5 @@
   });
 
   if (!CFG || !CFG.ENDPOINT) { $("#loading").textContent = "config.js is missing the database address."; return; }
-  load();
+  load(true);
 })();
