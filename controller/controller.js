@@ -212,12 +212,14 @@
       <div id="jobBox"></div>
       ${workCard(v)}
       <div class="actions"><button type="button" class="btn sec" id="goFeed">← Latest checks</button>
-        <button type="button" class="btn sec" id="goJob">🧾 Job card</button>
+        ${(DATA.me || {}).all ? '<button type="button" class="btn sec" id="goJob">🧾 Job card</button>' : ""}
         <button type="button" class="btn sec" id="goChecks">📋 Driver checklists</button>
         <button type="button" class="btn sec" id="goCosts">💰 Cost list ${new Date().getFullYear()}</button>
         <button type="button" class="btn" id="goWork">Record work on ${esc(v.reg)} →</button></div>`;
-    $("#goJob").addEventListener("click", () => jobCard(v, ds));
-    if (JOB.open === v.reg) jobCard(v, ds);
+    if ($("#goJob")) {   // job cards: fleet controller only, not depot logins
+      $("#goJob").addEventListener("click", () => jobCard(v, ds));
+      if (JOB.open === v.reg) jobCard(v, ds);
+    }
     $("#goChecks").addEventListener("click", () => { REP.tab = 4; REP.veh = v.reg; REP.checkId = ""; showTab("reports"); });
     $("#goCosts").addEventListener("click", () => openPrintable({ action: "ledger", reg: v.reg, year: new Date().getFullYear() }, true));
     $$("[data-op]", out).forEach(b => b.addEventListener("click", () => setOp(v, b.dataset.op)));
