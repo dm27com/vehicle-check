@@ -45,6 +45,9 @@
     $("#tabs").classList.remove("hidden"); $("#reload").classList.remove("hidden");
     const me = DATA.me || {};
     $("#who").textContent = "DM27 Fleet · " + (me.name ? me.name + " · " : "") + (me.all ? "all groups" : (me.groups || []).join(" + "));
+    // a depot login (sees only its own group) gets its own title
+    const role = me.all ? "Fleet Controller" : "Depot Manager – " + (me.groups || []).join(" + ");
+    $("#role").textContent = role; document.title = role + " – DM27 Fleet";
     fillLists(); renderFleet(); renderRecent();
     const ae = document.activeElement, typing = !!(ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) && ae.closest("#tab-work, #tab-reports, #jobBox"));
     if (firstTime) { vehicleChanged(); route(); return; }
@@ -620,5 +623,13 @@
   });
 
   if (!CFG || !CFG.ENDPOINT) { $("#loading").textContent = "config.js is missing the database address."; return; }
+  // personal login link: …/controller/?k=KEY logs in once, then the key is taken out of the address bar
+  try {
+    const qk = new URLSearchParams(location.search).get("k");
+    if (qk) {
+      if (qk !== store.get("ckey", "")) { store.set("ckey", qk.trim()); store.del("data"); }
+      history.replaceState(null, "", location.pathname + location.hash);
+    }
+  } catch (e) {}
   load(true);
 })();
