@@ -183,3 +183,14 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--navy2);b
 .fresh.busy{color:#b26a00}.fresh.busy::before{content:"⏳ "}
 .fresh.ok{color:#1e8e4e}.fresh.bad{color:#c62828;white-space:normal;max-width:340px}
 @media(max-width:800px){.fresh{display:block;margin:4px 0 0}}
+/* login switcher (title in the header) */
+.brand{position:relative}
+.rolebtn{background:none;border:0;color:inherit;font:inherit;padding:0;cursor:pointer;text-align:left;display:flex;align-items:center;gap:6px}
+.rolebtn .caret{font-size:12px;opacity:.8}
+.rolebtn:hover strong{text-decoration:underline}
+.loginmenu{position:absolute;top:100%;left:0;margin-top:10px;background:#fff;color:#0f172a;border-radius:12px;box-shadow:0 12px 32px -8px rgba(15,23,42,.35);min-width:300px;z-index:60;padding:6px}
+.loginmenu .lmhead{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:#64748b;padding:6px 12px}
+.loginmenu button{display:block;width:100%;text-align:left;background:none;border:0;padding:9px 12px;border-radius:8px;cursor:pointer;font:inherit;font-size:14px;color:#0f172a}
+.loginmenu button:hover{background:#f1f5f9}
+.loginmenu button.cur{font-weight:700}
+.loginmenu hr{border:0;border-top:1px solid #e2e8f0;margin:4px 0}

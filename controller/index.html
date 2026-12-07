@@ -6,12 +6,12 @@
 <meta name="robots" content="noindex">
 <title>Fleet Controller – LBH Vehicles</title>
 <link rel="icon" href="../icons/icon-192.png">
-<link rel="stylesheet" href="controller.css?v=20261204d">
+<link rel="stylesheet" href="controller.css?v=20261207a">
 </head>
 <body>
 <header class="top">
   <img src="../icons/dm27fleet-header.png" alt="DM27 Fleet" class="logo">
-  <div class="brand"><strong id="role">Fleet Controller</strong><span id="who">DM27 Fleet · LBH Vehicles</span></div>
+  <div class="brand"><button type="button" id="roleBtn" class="rolebtn" title="Switch login"><strong id="role">Fleet Controller</strong><span class="caret">▾</span></button><span id="who">DM27 Fleet · LBH Vehicles</span><div id="loginMenu" class="loginmenu hidden"></div></div>
   <nav id="tabs" class="hidden">
     <button data-tab="vehicle" class="on">Vehicle summary</button>
     <button data-tab="work">Record work</button>
@@ -28,7 +28,8 @@
   <section id="gate" class="card narrow hidden">
     <h2>Connect this PC</h2>
     <p>Type the <b>Controller key</b>. It's on the <b>Settings</b> tab of the Vehicle Checks Google Sheet. You only need to do this once on this PC.</p>
-    <form id="gateForm"><input id="ckey" autocomplete="off" placeholder="Controller key" required> <button class="btn">Connect</button></form>
+    <p class="muted small">Depot managers: open the personal link you were sent instead.</p>
+    <form id="gateForm"><input id="ckey" autocomplete="off" placeholder="Controller or depot key" required> <button class="btn">Connect</button> <button type="button" class="btn sec hidden" id="gateCancel">Cancel</button></form>
     <p id="gateMsg" class="err"></p>
   </section>
 
@@ -149,6 +150,6 @@
 
 <script src="../config.js"></script>
 <script src="../data.js"></script>
-<script src="controller.js?v=20261206b"></script>
+<script src="controller.js?v=20261207a"></script>
 </body>
 </html>

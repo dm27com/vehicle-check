@@ -48,6 +48,7 @@
     // a depot login (sees only its own group) gets its own title
     const role = me.all ? "Fleet Controller" : "Depot Manager – " + (me.groups || []).join(" + ");
     $("#role").textContent = role; document.title = role + " – DM27 Fleet";
+    LOGINS.remember(store.get("ckey", ""), role);
     fillLists(); renderFleet(); renderRecent();
     const ae = document.activeElement, typing = !!(ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) && ae.closest("#tab-work, #tab-reports, #jobBox"));
     if (firstTime) { vehicleChanged(); route(); return; }
@@ -59,7 +60,7 @@
   async function load(useSaved) {
     const ckey = store.get("ckey", "");
     if (!ckey) return showGate();
-    const saved = useSaved ? store.get("data", null) : null;
+    const saved = useSaved ? store.get("data." + ckey, null) : null;
     const haveSaved = !!(saved && saved.key === ckey && saved.d && saved.d.fleet);
     if (haveSaved) { show(saved.d, true); fresh("Saved copy from " + hhmm(saved.at) + " · updating…", "busy"); }
     else if (!DATA) $("#loading").classList.remove("hidden");
@@ -67,9 +68,9 @@
     try {
       const res = await fetch(CFG.ENDPOINT + "?action=fleet&ckey=" + encodeURIComponent(ckey), { redirect: "follow" });
       const j = await res.json();
-      if (!j.ok) { if (/key/.test(j.error)) { store.del("ckey"); store.del("data"); return showGate("That key wasn't accepted. Check the Settings tab."); } throw new Error(j.error); }
+      if (!j.ok) { if (/key/.test(j.error)) { LOGINS.forget(ckey); store.del("ckey"); return showGate("That key wasn't accepted. Check the Settings tab (or the Logins tab for a depot)."); } throw new Error(j.error); }
       const now = Date.now();
-      store.set("data", { key: ckey, at: now, d: j });
+      try { store.set("data." + ckey, { key: ckey, at: now, d: j }); } catch (e) { /* storage full – the page still works */ }
       show(j, !DATA);
       fresh("Up to date " + hhmm(now), "ok");
     } catch (e) {
@@ -79,8 +80,36 @@
   }
   function showGate(msg) {
     $("#loading").classList.add("hidden"); $("#gate").classList.remove("hidden"); $("#gateMsg").textContent = msg || "";
+    $("#gateCancel").classList.toggle("hidden", !store.get("ckey", "") || !DATA);
+    $("#ckey").value = ""; $("#ckey").focus();
   }
-  $("#gateForm").addEventListener("submit", e => { e.preventDefault(); store.set("ckey", $("#ckey").value.trim()); $("#gate").classList.add("hidden"); load(true); });
+  $("#gateForm").addEventListener("submit", e => { e.preventDefault(); store.set("ckey", $("#ckey").value.trim()); location.reload(); });
+  $("#gateCancel").addEventListener("click", () => $("#gate").classList.add("hidden"));
+
+  // ---------- logins on this PC: the controller key and any depot links opened here, to switch between ----------
+  const LOGINS = {
+    list() { const l = store.get("logins", []); return Array.isArray(l) ? l : []; },
+    remember(k, role) { if (!k) return; const l = this.list().filter(x => x.k !== k); l.unshift({ k, role }); store.set("logins", l.slice(0, 12)); },
+    forget(k) { store.set("logins", this.list().filter(x => x.k !== k)); store.del("data." + k); }
+  };
+  store.del("data");   // old single saved copy (before logins were kept apart)
+  function switchTo(k) { store.set("ckey", k); location.reload(); }
+  function loginMenu() {
+    const cur = store.get("ckey", ""), m = $("#loginMenu"), l = LOGINS.list();
+    m.innerHTML = '<div class="lmhead">Logins on this computer</div>' +
+      l.map((x, i) => `<button type="button" data-li="${i}" class="${x.k === cur ? "cur" : ""}">${x.k === cur ? "✓ " : ""}${esc(x.role || "Login")}</button>`).join("") +
+      '<hr><button type="button" id="lmAdd">＋ Use another key…</button>' +
+      '<button type="button" id="lmOut">Sign out of this login</button>';
+    $$("[data-li]", m).forEach(b => b.onclick = () => { const x = l[+b.dataset.li]; if (x.k !== cur) switchTo(x.k); else m.classList.add("hidden"); });
+    $("#lmAdd").onclick = () => { m.classList.add("hidden"); showGate(); };
+    $("#lmOut").onclick = () => {
+      if (!confirm("Sign out of " + ($("#role").textContent || "this login") + " on this computer?")) return;
+      LOGINS.forget(cur); const next = LOGINS.list()[0];
+      if (next) switchTo(next.k); else { store.del("ckey"); location.reload(); }
+    };
+  }
+  $("#roleBtn").addEventListener("click", e => { e.stopPropagation(); const m = $("#loginMenu"); if (m.classList.contains("hidden")) { loginMenu(); m.classList.remove("hidden"); } else m.classList.add("hidden"); });
+  document.addEventListener("click", e => { if (!e.target.closest("#loginMenu")) $("#loginMenu").classList.add("hidden"); });
   $("#reload").addEventListener("click", () => load());
 
   // ---------- tabs ----------
@@ -629,7 +658,7 @@
   try {
     const qk = new URLSearchParams(location.search).get("k");
     if (qk) {
-      if (qk !== store.get("ckey", "")) { store.set("ckey", qk.trim()); store.del("data"); }
+      store.set("ckey", qk.trim());   // added to the logins on this PC – the others (e.g. the controller key) are kept
       history.replaceState(null, "", location.pathname + location.hash);
     }
   } catch (e) {}
