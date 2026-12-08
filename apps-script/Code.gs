@@ -67,6 +67,12 @@ function doGet(e) {
     if (!login) return json_({ ok: false, error: "bad controller key" });
     try { return json_(controllerData_(ss, login)); } catch (err) { return json_({ ok: false, error: String(err) }); }
   }
+  if (p.action === "report" && p.format !== "pdf") {   // speed: reports are kept ready-made too (until the data changes)
+    const rk = reportKey_(p), rh = cacheGet_(rk);
+    if (rh) return jsonText_(rh);
+    try { const o = printables_(SpreadsheetApp.getActiveSpreadsheet(), p), t = JSON.stringify(o); if (o.ok) cachePut_(rk, t); return jsonText_(t); }
+    catch (err) { return json_({ ok: false, error: String(err) }); }
+  }
   if (["report", "checksheet", "vchecks", "ledger", "checkrow"].indexOf(p.action) >= 0) {
     try { return json_(printables_(SpreadsheetApp.getActiveSpreadsheet(), p)); } catch (err) { return json_({ ok: false, error: String(err) }); }
   }
@@ -471,13 +477,34 @@ function startReadyCopies() {
   ScriptApp.newTrigger("warmReadyCopies").timeBased().everyMinutes(10).create();
   return "started";
 }
+/** Ready-made reports: one per login, report, group, year and vehicle, as the Reports tab asks for them. */
+function reportKey_(p) { return readyKey_("rp", p.ckey || p.akey) + "|" + [p.tab || 1, p.group || "", p.year || "", p.reg || ""].join("|"); }
+/** The fleet worked out once per run and shared by every report built in that run. */
+function reportState_(ss) {
+  if (READ_MEMO_) return READ_MEMO_.rstate || (READ_MEMO_.rstate = enrichState_(ss, fleetState_(ss)));
+  return enrichState_(ss, fleetState_(ss));
+}
+/** The reports a login usually opens: tabs 1, 2, 3 and 5 (this year, all vehicles) for each group it can choose. */
+function warmReports_(ss, k, login) {
+  const groups = login.all ? [ALL_GROUPS_].concat(login.groups) : login.groups.slice(0, 1);
+  let n = 0;
+  groups.forEach(function (g) {
+    [{ tab: "1" }, { tab: "2" }, { tab: "3" }, { tab: "5", year: String(new Date().getFullYear()), reg: "" }].forEach(function (t) {
+      const p = Object.assign({ action: "report", ckey: k, group: g }, t), rk = reportKey_(p);
+      if (cacheGet_(rk)) return;
+      try { const o = printables_(ss, p); if (o.ok) { cachePut_(rk, JSON.stringify(o)); n++; } } catch (e) { console.warn(e); }
+    });
+  });
+  return n;
+}
 /** Every 10 minutes: rebuild any ready-made copy that is missing or out of date. Cheap when nothing has changed. */
 function warmReadyCopies() {
   const props = PropertiesService.getScriptProperties();
   let keys = []; try { keys = JSON.parse(props.getProperty("READY_KEYS") || "[]"); } catch (e) {}
   const todo = keys.filter(function (k) { return !cacheGet_(readyKey_("fl", k)); });
+  const rtodo = keys.filter(function (k) { return !CacheService.getScriptCache().get("rpdone:" + readyKey_("rp", k)); });
   const vkey = readyKey_("vh", ""), needV = !cacheGet_(vkey);
-  if (!todo.length && !needV) return "all ready";
+  if (!todo.length && !rtodo.length && !needV) return "all ready";
   READ_MEMO_ = {};   // read each tab once for all the copies
   const ss = SpreadsheetApp.getActiveSpreadsheet(), keep = keys.slice();
   todo.forEach(function (k) {
@@ -485,10 +512,17 @@ function warmReadyCopies() {
     if (!login) { keep.splice(keep.indexOf(k), 1); return; }   // key no longer valid – forget it
     try { const o = controllerData_(ss, login); o.builtAt = new Date().toISOString(); cachePut_(key, JSON.stringify(o)); } catch (e) { console.warn(e); }
   });
+  let reps = 0;
+  rtodo.forEach(function (k) {
+    if (keep.indexOf(k) < 0) return;
+    const login = loginFor_(ss, k); if (!login) return;
+    reps += warmReports_(ss, k, login);
+    CacheService.getScriptCache().put("rpdone:" + readyKey_("rp", k), "1", READY_TTL_);
+  });
   if (keep.length !== keys.length) props.setProperty("READY_KEYS", JSON.stringify(keep));
   if (needV) doGet({ parameter: { action: "vehicles", key: APP_KEY } });
   READ_MEMO_ = null;
-  return "rebuilt " + todo.length + (needV ? " + vehicles" : "");
+  return "rebuilt " + todo.length + " + " + reps + " reports" + (needV ? " + vehicles" : "");
 }
 
 function json_(o) {
@@ -2108,7 +2142,7 @@ function printables_(ss, p) {
       sites = groupSites_(ss, p.group); title = p.group;
       if (!sites) return { ok: false, error: "unknown group" };
     } else if (!login.all) { sites = login.sites; title = login.groups.join(" + "); }
-    const state = enrichState_(ss, fleetState_(ss));
+    const state = reportState_(ss);
     const html = tab === 1 ? tab1Html_(ss, state, sites, title) : tab === 2 ? tab2Html_(ss, state, sites, title)
       : tab === 5 ? tab5Html_(ss, state, sites, title, p.year, p.reg) : tab3Html_(ss, state, sites, title);
     const what = ["", "Vehicles & documents", "Service status", "Service record", "", "Parts used" + (p.year ? " " + p.year : "")][tab] || "Tab " + tab;
