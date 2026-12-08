@@ -194,3 +194,5 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--navy2);b
 .loginmenu button:hover{background:#f1f5f9}
 .loginmenu button.cur{font-weight:700}
 .loginmenu hr{border:0;border-top:1px solid #e2e8f0;margin:4px 0}
+.datenote{display:block;color:#b45309;font-weight:600;font-size:12px;margin-top:4px;min-height:0}
+.datenote:empty{display:none}

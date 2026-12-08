@@ -1174,8 +1174,8 @@ function dailySummaryData_(ss) {
   const cd = controllerData_(ss), set = settings_(ss), warn = Number(set["Expiry warning (days)"]) || 30;
   const fleet = cd.fleet.filter(function (v) { return v.active !== false; });
   const checks = cd.checks.filter(function (c) { return c.t >= since; });
-  const yday = new Date(now.getTime() - 24 * 3600 * 1000); yday.setHours(0, 0, 0, 0);
-  const work = (cd.work || []).filter(function (w) { return w.t >= yday.getTime(); });
+  // work ENTERED in the last 24 hours (by when it was typed in, not the job date – a job dated earlier but entered yesterday must still be reported)
+  const work = (cd.work || []).filter(function (w) { return (w.rec || w.t) >= since; });
   const docs = [];
   fleet.forEach(function (v) {
     (v.expiries || []).forEach(function (x) { if (x.days !== "" && x.days !== null && x.days <= warn) docs.push({ v: v, what: x.what, date: x.date, days: x.days }); });
@@ -1232,7 +1232,7 @@ function dailySummaryHtml_(ss, d, set) {
   })), "No checks came in over the last 24 hours.");
 
   h += sec("Work and service reports", d.work.length, table(["Date", "Vehicle", "Type", "Workshop", "Work / parts"], d.work.map(function (w) {
-    return [e(w.date), link(w.reg), e(w.type) + (w.src === "supervisor" ? '<div style="color:' + C.muted + ';font-size:12px">supervisor app</div>' : ""), e(w.workshop || ""), e(w.work || "")];
+    return [e(w.date) + (w.entered && w.entered !== w.date ? '<div style="color:' + C.muted + ';font-size:12px">entered ' + e(w.entered) + '</div>' : ""), link(w.reg), e(w.type) + (w.src === "supervisor" ? '<div style="color:' + C.muted + ';font-size:12px">supervisor app</div>' : ""), e(w.workshop || ""), e(w.work || "")];
   })), "None since yesterday.");
 
   h += sec("Not operational", d.notOp.length, table(["Vehicle", "Depot", "Why"], d.notOp.map(function (v) {
@@ -1307,16 +1307,16 @@ function controllerData_(ss, login) {
   // work: controller/accounts Work Log + supervisor-app service reports not yet costed (once costed they are in the Work Log as SR-…)
   const costedIds = {}; wl.forEach(function (w) { costedIds[String(w["Work ID"])] = 1; });
   const work = wl.filter(function (w) { return login.all || seen[normReg_(w["Matrícula"])]; }).map(function (w) {
-    const d = asDate_(w["Date"]);
-    return { t: d ? d.getTime() : 0, date: fmtDate_(d), reg: prettyReg_(w["Matrícula"]), type: w["Type"], workshop: w["Workshop"], km: num_(w["Km"]),
+    const d = asDate_(w["Date"]), rc = w["Received"] instanceof Date ? w["Received"] : asDate_(w["Received"]);
+    return { t: d ? d.getTime() : 0, rec: rc ? rc.getTime() : 0, entered: rc ? fmtDate_(rc) : "", date: fmtDate_(d), reg: prettyReg_(w["Matrícula"]), type: w["Type"], workshop: w["Workshop"], km: num_(w["Km"]),
       total: num_(w["Total cost"]), work: String(w["Work done"] || "").split("\n")[0], src: "work" };
   });
   table_(ss, "Service Records").rows.forEach(function (s) {
     if (costedIds["SR-" + s["Submission ID"]] || !(login.all || seen[normReg_(s["Matrícula"])])) return;
-    const d = asDate_(s["Date"]) || asDate_(s["Received"]);
+    const d = asDate_(s["Date"]) || asDate_(s["Received"]), rc = s["Received"] instanceof Date ? s["Received"] : asDate_(s["Received"]);
     const done = Object.keys(s).filter(function (k) { return k + " – qty & part no." in s && (s[k] === "✓" || String(s[k + " – qty & part no."] || "").trim()); })
       .map(function (k) { const pn = String(s[k + " – qty & part no."] || "").trim(); return k + (pn ? " (" + pn + ")" : ""); });
-    work.push({ t: d ? d.getTime() : 0, date: fmtDate_(d), reg: prettyReg_(s["Matrícula"]), type: typeTxt_(s, "Type of work"), workshop: s["Workshop / mechanic"], km: num_(s["Km"]),
+    work.push({ t: d ? d.getTime() : 0, rec: rc ? rc.getTime() : 0, entered: rc ? fmtDate_(rc) : "", date: fmtDate_(d), reg: prettyReg_(s["Matrícula"]), type: typeTxt_(s, "Type of work"), workshop: s["Workshop / mechanic"], km: num_(s["Km"]),
       total: null, work: done.concat(tyreLines_(s), ["Wheel alignment", "Wheel balancing"].filter(function (k) { return s[k] === "✓"; }), s["Remarks"] ? [String(s["Remarks"])] : []).join(" · "), by: s["Entered by"] || "", src: "supervisor" });
   });
   work.sort(function (a, b) { return b.t - a.t; });

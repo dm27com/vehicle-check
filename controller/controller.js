@@ -585,7 +585,14 @@
     $("#grandTotal").textContent = fmt(total) + " " + (DATA ? DATA.currency : "");
     return total;
   }
-  form.addEventListener("input", () => { totals(); saveDraft(); });
+  form.addEventListener("input", () => { totals(); saveDraft(); dateNote(); });
+  // warn when the work date is not today, so an old date is not saved by mistake
+  function dateNote() {
+    let n = $("#dateNote");
+    if (!n) { n = document.createElement("small"); n.id = "dateNote"; n.className = "datenote"; form.date.insertAdjacentElement("afterend", n); }
+    const v = form.date.value, t = today();
+    n.textContent = !v || v === t ? "" : v > t ? "⚠ This date is in the future" : "⚠ Not today – the work was done on " + v.split("-").reverse().join("/") + "?";
+  }
 
   // ---------- draft (so nothing is lost if the page is closed) ----------
   function saveDraft() {
@@ -594,12 +601,15 @@
     d.parts = $$("#partRows tr").map(tr => ({ part: $(".p-part", tr).value, partNo: $(".p-no", tr).value, qty: $(".p-qty", tr).value, unit: $(".p-unit", tr).value }));
     d.close = {};
     $$("#defectList .defect").forEach(el => { const s = $("select", el).value, a = $("input", el).value; if (s || a) d.close[el.dataset.k] = { status: s, action: a }; });
+    d.savedOn = today();   // a draft's date is only kept on the day it was typed
     store.set("draft", d);
     if (form.enteredBy.value) store.set("me", form.enteredBy.value);
   }
   function restoreDraft() {
     const d = store.get("draft", null);
-    form.date.value = (d && d.date) || today();
+    // the work date starts as today; a draft keeps its date only if it was typed today (an old draft must not carry an old date)
+    form.date.value = (d && d.date && d.savedOn === today()) ? d.date : today();
+    dateNote();
     form.enteredBy.value = store.get("me", "");
     $("#partRows").innerHTML = "";
     if (d) {
@@ -645,7 +655,7 @@
       const j = await res.json();
       if (!j.ok) throw new Error(j.error || "server error");
       store.del("draft"); const me = form.enteredBy.value;
-      form.reset(); form.enteredBy.value = me; form.invoice.value = "";
+      form.reset(); form.enteredBy.value = me; form.invoice.value = ""; form.date.value = today(); dateNote();
       toast(`Saved – ${payload.row["Matrícula"]}, total ${fmt(j.total)} ${DATA.currency}`, 5000);
       await load();
     } catch (err) {
