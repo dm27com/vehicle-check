@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Fleet Controller – LBH Vehicles</title>
+<link rel="icon" href="../icons/icon-192.png">
+<link rel="stylesheet" href="controller.css?v=new1">
+</head>
+<body>
+<header class="top">
+  <img src="../icons/dm27fleet-header.png" alt="DM27 Fleet" class="logo">
+  <div class="brand"><button type="button" id="roleBtn" class="rolebtn" title="Switch login"><strong id="role">Fleet Controller</strong><span class="caret">▾</span></button><span id="who">DM27 Fleet · LBH Vehicles</span><div id="loginMenu" class="loginmenu hidden"></div></div>
+  <nav id="tabs" class="hidden">
+    <button data-tab="today" class="on">Today</button>
+    <button data-tab="vehicles">Vehicles</button>
+    <button data-tab="reports">Reports</button>
+  </nav>
+  <span id="fresh" class="fresh"></span>
+  <button id="reload" class="ghost hidden" title="Reload data from the Sheet">⟳ Refresh</button>
+</header>
+
+<main>
+  <!-- first-time key -->
+  <section id="gate" class="card narrow hidden">
+    <h2>Connect this PC</h2>
+    <p>Type the <b>Controller key</b>. It's on the <b>Settings</b> tab of the Vehicle Checks Google Sheet. You only need to do this once on this PC.</p>
+    <p class="muted small">Depot managers: open the personal link you were sent instead.</p>
+    <form id="gateForm"><input id="ckey" autocomplete="off" placeholder="Controller or depot key" required> <button class="btn">Connect</button> <button type="button" class="btn sec hidden" id="gateCancel">Cancel</button></form>
+    <p id="gateMsg" class="err"></p>
+  </section>
+
+  <div id="loading" class="card narrow">Loading fleet…</div>
+
+  <!-- today: only what needs action -->
+  <section id="tab-today" class="hidden">
+    <div id="todayTiles" class="tiles"></div>
+    <div class="tgrid">
+      <div class="card tcard" id="tOff"></div>
+      <div class="card tcard" id="tFaults"></div>
+      <div class="card tcard" id="tService"></div>
+      <div class="card tcard" id="tDocs"></div>
+      <div class="card tcard" id="tMissed"></div>
+      <div class="card tcard" id="tWork"><h2>Work recorded – last 7 days</h2><div class="scroll"><table class="list" id="recentTable"></table></div></div>
+    </div>
+    <div class="card" id="tChecks"></div>
+  </section>
+
+  <!-- vehicles: the list, then one page per vehicle with everything on it -->
+  <section id="tab-vehicles" class="hidden">
+    <div id="vlist">
+      <div class="card">
+        <div class="bar"><h2>Vehicles</h2>
+          <input id="vsearch" type="search" placeholder="Search registration or make…" autocomplete="off">
+          <label class="inline">Site <select id="siteFilter"><option value="">All sites</option></select></label>
+          <label class="inline"><input type="checkbox" id="onlyActive" checked> Active only</label>
+        </div>
+        <div id="summary" class="summary"></div>
+        <div class="scroll"><table class="list" id="fleetTable"></table></div>
+        <p class="muted small">Click a vehicle to open it.</p>
+      </div>
+    </div>
+    <div id="vpage" class="hidden">
+      <div class="vbar"><button type="button" class="btn sec sm" id="backList">← All vehicles</button>
+        <label class="inline">Go to <select id="vsel"></select></label></div>
+      <div id="vsum"></div>
+    </div>
+  </section>
+
+  <!-- printable reports: Tab 1–4 -->
+  <section id="tab-reports" class="hidden">
+    <div class="card rbar">
+      <label id="rgroupWrap">Group <select id="rgroup"></select></label>
+      <div class="seg" id="rtabs">
+        <button type="button" data-r="1" class="on">1 · Vehicles &amp; documents</button>
+        <button type="button" data-r="2">2 · Service status</button>
+        <button type="button" data-r="3">3 · Service record</button>
+        <button type="button" data-r="4">4 · Driver checklists</button>
+        <button type="button" data-r="5">5 · Parts used</button>
+      </div>
+      <label id="ryearWrap" class="hidden">Year <select id="ryear"></select></label>
+      <label id="rvehWrap" class="hidden">Vehicle <select id="rveh"></select></label>
+      <div class="ract"><button type="button" class="btn sec" id="rprint">🖨 Print</button><button type="button" class="btn sec" id="rpdf">⬇ PDF</button></div>
+    </div>
+    <div class="card hidden" id="r4pick">
+      <label>Vehicle <select id="r4veh"></select></label>
+      <div id="r4list" class="r4list"></div>
+      <div class="r4act hidden" id="r4act"><button type="button" class="btn" id="r4edit">✏ Edit this check / add notes</button></div>
+    </div>
+    <div class="card hidden" id="cedit"></div>
+    <div class="card rview"><div id="rmsg" class="muted">Choose a report.</div><iframe id="rframe" title="Report" class="hidden"></iframe></div>
+  </section>
+
+  <!-- the work panel: shown inside a vehicle page (Fixed / Record work) -->
+  <div id="workHolder" class="hidden">
+    <form id="workForm" autocomplete="off" novalidate class="card workpanel">
+      <div class="wphead"><h2 id="wpTitle">Record work</h2><button type="button" id="cancelWork" class="linkbtn">✕ close</button></div>
+      <select name="reg" required class="hidden"></select><div id="vehInfo" class="hidden"></div>
+      <div class="grid g4">
+        <label>Date *<input type="date" name="date" required></label>
+        <label>Km on odometer<input type="number" name="km" min="0" step="1" inputmode="numeric"></label>
+        <label>Type of work *<select name="type" required></select></label>
+        <label>Workshop / mechanic<input name="workshop" list="workshops"></label>
+      </div>
+      <label>Work done (one job per line) *<textarea name="work" rows="3" required placeholder="e.g. Rear brake pads replaced&#10;Tailgate latch repaired"></textarea></label>
+      <div id="defectCard"><h3>Faults on this vehicle – what did this job do?</h3><div id="defectList" class="muted"></div></div>
+      <details id="dParts" class="fold">
+        <summary>Parts &amp; costs <span id="costSum" class="muted"></span></summary>
+        <table class="parts">
+          <thead><tr><th style="width:34%">Part</th><th style="width:20%">Part no.</th><th style="width:9%">Qty</th><th style="width:15%">Unit cost</th><th style="width:15%" class="num">Line</th><th></th></tr></thead>
+          <tbody id="partRows"></tbody>
+        </table>
+        <button type="button" id="addPart" class="btn sec sm">+ Add part</button>
+        <div class="grid g4">
+          <label>Parts<output id="partsTotal" class="out">0</output></label>
+          <label>Labour<input type="number" name="labour" min="0" step="0.01"></label>
+          <label>Other (towing, transport…)<input type="number" name="other" min="0" step="0.01"></label>
+          <label>Total<output id="grandTotal" class="out big">0</output></label>
+        </div>
+        <div class="grid g4">
+          <label>Invoice no.<input name="invoiceNo"></label>
+          <label class="span3">Invoice / quote (PDF or photo)<input type="file" name="invoice" accept="application/pdf,image/*"></label>
+        </div>
+      </details>
+      <details class="fold">
+        <summary>Still to do &amp; notes</summary>
+        <label>Work still needed on this vehicle (one per line) – stays on the list until closed
+          <textarea name="followups" rows="2" placeholder="e.g. AC not cooling – quote needed"></textarea></label>
+        <label>Notes<input name="notes"></label>
+      </details>
+      <div class="grid g4"><label class="span2">Entered by *<input name="enteredBy" required></label>
+        <p class="muted small span2">Only <b>Service</b> or <b>Service + Repair</b> restarts the service schedule.</p></div>
+      <div class="wpact">
+        <span id="formMsg" class="err"></span>
+        <button type="button" id="clearForm" class="btn sec">Clear</button>
+        <button id="submitBtn" class="btn">Save work record</button>
+      </div>
+      <datalist id="partNames"></datalist><datalist id="workshops"></datalist>
+    </form>
+  </div>
+
+</main>
+<div id="toast" class="toast hidden"></div>
+
+<script src="../config.js"></script>
+<script src="../data.js"></script>
+<script src="controller.js?v=new1"></script>
+</body>
+</html>
