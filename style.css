@@ -208,3 +208,6 @@ main.is-home{padding-top:0}
 .fentry select{width:100%;margin:6px 0 10px}
 .fentry .subq{display:flex;justify-content:space-between;align-items:center}
 #fmore{margin-bottom:12px}
+
+/* gold line under the dark blue header */
+.top{border-bottom:4px solid var(--accent,#f5a623)}
