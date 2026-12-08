@@ -313,25 +313,22 @@
   // ---------- the work panel on a vehicle page: "Fixed" on a fault, or "Record work" ----------
   const WP = { open: false, reg: "" };
   function openWork(v, fix) {
-    if (form.reg.value && form.reg.value !== v.reg && form.work.value.trim()) {
+    if (form.reg.value && form.reg.value !== v.reg && workText()) {
       if (!confirm("There is unsaved work for " + form.reg.value + ". Discard it and start on " + v.reg + "?")) return openVehicle(form.reg.value);
       store.del("draft"); const me = form.enteredBy.value; form.reset(); restoreDraft(); form.enteredBy.value = me;
     }
     if (form.reg.value !== v.reg) { form.reg.value = v.reg; vehicleChanged(); }
-    const ds = DATA.defects.filter(d => d.reg === v.reg && fix.includes(d.sid + "|" + d.item));
-    $$("#defectList .defect").forEach(el => { if (fix.includes(el.dataset.k)) { $("select", el).value = "Closed"; } });
-    if (ds.length) {
-      const have = form.work.value.split("\n").map(s => s.trim()).filter(Boolean);
-      ds.forEach(d => { const line = d.item + " – fixed"; if (!have.includes(line)) have.push(line); });
-      form.work.value = have.join("\n");
-      if (!form.type.value && DATA.types.includes("Repair")) form.type.value = "Repair";
-    }
+    let first = null;
+    $$("#jobList .job.fault").forEach(el => { if (fix.includes(el.dataset.k)) { $(".jstat", el).value = "Closed"; el._sync(); first = first || el; } });
+    if (fix.length && !form.type.value && DATA.types.includes("Repair")) form.type.value = "Repair";
     if (!form.km.value && v.latestKm) form.km.value = v.latestKm;
     if (!form.enteredBy.value) form.enteredBy.value = store.get("me", "") || ((DATA.me || {}).name || "");
-    $("#wpTitle").textContent = (ds.length ? "✓ Fixed – " : "Record work – ") + v.reg;
+    $("#wpTitle").textContent = (fix.length ? "✓ Fixed – " : "Record work – ") + v.reg;
     WP.open = true; WP.reg = v.reg; $("#workSlot").appendChild(form);
     totals(); saveDraft(); dateNote();
-    form.scrollIntoView({ behavior: "smooth", block: "start" }); setTimeout(() => form.work.focus(), 300);
+    form.scrollIntoView({ behavior: "smooth", block: "start" });
+    const target = first || $("#jobList .job.other:last-child") || $("#jobList .job");
+    setTimeout(() => target && $(".jwork", target).focus(), 300);
   }
   function closeWork() { WP.open = false; $("#workHolder").appendChild(form); }
   $("#cancelWork").addEventListener("click", () => closeWork());
@@ -620,15 +617,7 @@
     $("#vehInfo").innerHTML = v ? [esc(v.site), esc(v.make), `<span class="pill p-${esc(v.status.split(" ")[0])}">${esc(v.label || v.status)}</span>`,
       v.latestKm ? "latest " + fmt(v.latestKm) + " km" : "", v.nextKm ? "next service " + fmt(v.nextKm) + " km" + (v.kmTo != null ? " (" + fmt(v.kmTo) + " to go)" : "") : "",
       v.nextDate ? "date limit " + esc(v.nextDate) : "", v.interval ? "every " + fmt(v.interval) + " km" : ""].filter(Boolean).join(" · ") : "";
-    const ds = DATA ? DATA.defects.filter(d => d.reg === form.reg.value) : [];
-    const saved = store.get("draft", {}).close || {};
-    $("#defectList").innerHTML = !v ? "Choose a vehicle." : !ds.length ? '<span class="muted">No open defects on this vehicle.</span>' :
-      ds.map(d => { const k = d.sid + "|" + d.item, s = saved[k] || {};
-        return `<div class="defect" data-k="${esc(k)}" data-r="${d.r}" data-sid="${esc(d.sid)}" data-item="${esc(d.item)}">
-          <div class="what"><b>${esc(d.item)}</b>: ${esc(d.problem)}${d.latest ? `<br><span class="muted">Latest: ${esc(d.latest)}</span>` : ""}<br><small>${esc(d.date)}${d.times > 1 ? ` · reported ${d.times}× – last ${esc(d.last)}` : ""} · ${esc(d.by)} · now ${esc(d.status)}</small></div>
-          <select><option value="">Not this job</option><option value="In progress" ${s.status === "In progress" ? "selected" : ""}>Started – in progress</option><option value="Closed" ${s.status === "Closed" ? "selected" : ""}>✓ Fixed</option></select>
-          <input placeholder="What was done (optional)" value="${esc(s.action || "")}"></div>`; }).join("");
-    $$("#defectList select, #defectList input").forEach(el => el.addEventListener("input", saveDraft));
+    renderJobs(v);
   }
   // vehicles with open faults (defects not yet closed) are shaded in the list, and the box stays shaded when one is chosen
   function shadeReg() { const o = form.reg.selectedOptions[0]; form.reg.classList.toggle("fault", !!(o && o.classList.contains("fault"))); }
@@ -636,13 +625,56 @@
   form.addEventListener("reset", () => setTimeout(shadeReg));
   form.reg.addEventListener("change", vehicleChanged);
 
-  // ---------- parts ----------
-  function addPart(p = {}) {
+  // ---------- jobs: one box per open fault (+ extra jobs); type what was done, then that job's parts ----------
+  const cur = () => (DATA ? DATA.currency : "");
+  function renderJobs(v) {
+    const d = store.get("draft", {}) || {};
+    const saved = {}; (d.reg === form.reg.value ? d.jobs || [] : []).forEach(j => { if (j.k) saved[j.k] = j; });
+    const extra = (d.reg === form.reg.value ? d.jobs || [] : []).filter(j => !j.k);
+    const list = $("#jobList"); list.innerHTML = "";
+    if (!v) { list.innerHTML = '<p class="muted">Choose a vehicle.</p>'; return; }
+    DATA.defects.filter(x => x.reg === v.reg).forEach(x => list.appendChild(jobBox(x, saved[x.sid + "|" + x.item])));
+    extra.forEach(j => list.appendChild(jobBox(null, j)));
+    if (!$$(".job", list).length || !extra.length) list.appendChild(jobBox(null, null));
+    totals();
+  }
+  function jobBox(def, j) {
+    j = j || {};
+    const el = document.createElement("div");
+    el.className = "job" + (def ? " fault" : " other");
+    if (def) Object.assign(el.dataset, { k: def.sid + "|" + def.item, r: def.r, sid: def.sid, item: def.item });
+    el.innerHTML = (def ? `<div class="jhead"><div class="what"><b>${esc(def.item)}</b>: ${esc(def.problem)}${def.latest ? ` <span class="muted">· latest: ${esc(def.latest)}</span>` : ""}
+          <br><small>${esc(def.date)}${def.times > 1 ? ` · reported ${def.times}× – last ${esc(def.last)}` : ""} · ${esc(def.by)} · now ${esc(def.status)}</small></div>
+          <select class="jstat"><option value="">Not this job</option><option value="In progress">Started – in progress</option><option value="Closed">✓ Fixed</option></select></div>`
+        : `<div class="jhead"><div class="what"><b>Other work</b> <span class="muted">– not one of the faults above</span></div><button type="button" class="linkbtn jdel" title="Remove this job">remove</button></div>`) +
+      `<textarea class="jwork" rows="1" placeholder="${def ? "What was done on this fault…" : "What was done, e.g. Oil and filter changed"}"></textarea>
+       <div class="jparts hidden"><table class="parts"><thead><tr><th style="width:36%">Part</th><th style="width:20%">Part no.</th><th style="width:9%">Qty</th><th style="width:15%">Unit cost</th><th style="width:14%" class="num">Line</th><th></th></tr></thead><tbody class="prows"></tbody></table>
+         <button type="button" class="btn sec sm jadd">＋ Part</button> <span class="muted small">No parts? Leave blank.</span></div>`;
+    const st = $(".jstat", el), wk = $(".jwork", el), box = $(".jparts", el);
+    if (st) st.value = j.status || "";
+    wk.value = j.action || "";
+    (j.parts || []).forEach(p => partRow(el, p));
+    const sync = () => {
+      if (st && !st.value && wk.value.trim()) st.value = "Closed";      // typing the work on a fault = it was fixed (change to Started if not)
+      const on = !!wk.value.trim() || !!(st && st.value);
+      if (wk.value.trim()) { box.classList.remove("hidden"); if (!$$(".prows tr", el).length) partRow(el); }   // parts lines come once the work is typed
+      el.classList.toggle("on", on);
+      wk.style.height = "auto"; wk.style.height = Math.max(40, wk.scrollHeight + 2) + "px";
+    };
+    wk.addEventListener("input", sync); if (st) st.addEventListener("change", sync);
+    $(".jadd", el).addEventListener("click", () => { partRow(el); $(".prows tr:last-child .p-part", el).focus(); });
+    const del = $(".jdel", el); if (del) del.addEventListener("click", () => { el.remove(); if (!$$(".job.other", $("#jobList")).length) $("#jobList").appendChild(jobBox(null, null)); totals(); saveDraft(); });
+    el._sync = sync; setTimeout(sync);
+    if (j.parts && j.parts.length) box.classList.remove("hidden");
+    return el;
+  }
+  $("#addJob").addEventListener("click", () => { const el = jobBox(null, null); $("#jobList").appendChild(el); $(".jwork", el).focus(); });
+  function partRow(job, p = {}) {
     const tr = document.createElement("tr");
-    tr.innerHTML = `<td><input class="p-part" list="partNames" value="${esc(p.part || "")}"></td><td><input class="p-no" value="${esc(p.partNo || "")}"></td>
+    tr.innerHTML = `<td><input class="p-part" list="partNames" value="${esc(p.part || "")}" placeholder="Part"></td><td><input class="p-no" value="${esc(p.partNo || "")}"></td>
       <td><input class="p-qty" type="number" min="0" step="any" value="${esc(p.qty || 1)}"></td><td><input class="p-unit" type="number" min="0" step="0.01" value="${esc(p.unit || "")}"></td>
       <td class="num p-line">0</td><td><button type="button" class="btn x" title="Remove">×</button></td>`;
-    $("#partRows").appendChild(tr);
+    $(".prows", job).appendChild(tr);
     $(".x", tr).addEventListener("click", () => { tr.remove(); totals(); saveDraft(); });
     $(".p-part", tr).addEventListener("change", e => {   // remember last part no. / price for this part
       const known = (DATA && DATA.parts || {})[e.target.value];
@@ -651,16 +683,24 @@
     });
     totals();
   }
-  $("#addPart").addEventListener("click", () => { addPart(); $("#partRows tr:last-child .p-part").focus(); });
-  const partsOf = () => $$("#partRows tr").map(tr => ({ part: $(".p-part", tr).value.trim(), partNo: $(".p-no", tr).value.trim(),
-    qty: Number($(".p-qty", tr).value) || 1, unit: Number($(".p-unit", tr).value) || 0 })).filter(p => p.part);
+  const rowsOf = job => $$(".prows tr", job).map(tr => ({ part: $(".p-part", tr).value.trim(), partNo: $(".p-no", tr).value.trim(), qty: $(".p-qty", tr).value, unit: $(".p-unit", tr).value }));
+  const jobsOf = () => $$("#jobList .job").map(el => ({ k: el.dataset.k || "", r: el.dataset.r, sid: el.dataset.sid, item: el.dataset.item,
+    status: el.dataset.k ? $(".jstat", el).value : "", action: $(".jwork", el).value.trim(), parts: rowsOf(el) }));
+  const partsOf = () => jobsOf().filter(j => j.status || j.action).flatMap(j => j.parts).filter(p => p.part)
+    .map(p => ({ part: p.part, partNo: p.partNo, qty: Number(p.qty) || 1, unit: Number(p.unit) || 0 }));
+  // the "Work done" text the server keeps: one line per job
+  const workText = () => jobsOf().map(j => j.k ? (j.status ? j.item + " – " + (j.action || (j.status === "Closed" ? "fixed" : "started")) : (j.action ? j.item + " – " + j.action : "")) : j.action)
+    .filter(Boolean).join("\n");
   function totals() {
     let parts = 0;
-    $$("#partRows tr").forEach(tr => { const l = (Number($(".p-qty", tr).value) || 0) * (Number($(".p-unit", tr).value) || 0); $(".p-line", tr).textContent = fmt(l); parts += l; });
-    $("#partsTotal").textContent = fmt(parts) + " " + (DATA ? DATA.currency : "");
+    $$("#jobList .job").forEach(job => {
+      let jt = 0;
+      $$(".prows tr", job).forEach(tr => { const l = (Number($(".p-qty", tr).value) || 0) * (Number($(".p-unit", tr).value) || 0); $(".p-line", tr).textContent = fmt(l); jt += l; });
+      if (job.dataset.k ? $(".jstat", job).value || $(".jwork", job).value.trim() : $(".jwork", job).value.trim()) parts += jt;
+    });
+    $("#partsTotal").textContent = fmt(parts) + " " + cur();
     const total = parts + (Number(form.labour.value) || 0) + (Number(form.other.value) || 0);
-    $("#grandTotal").textContent = fmt(total) + " " + (DATA ? DATA.currency : "");
-    const cs = $("#costSum"); if (cs) cs.textContent = total ? "– total " + fmt(total) + " " + (DATA ? DATA.currency : "") : "– optional";
+    $("#grandTotal").textContent = fmt(total) + " " + cur();
     return total;
   }
   form.addEventListener("input", () => { totals(); saveDraft(); dateNote(); });
@@ -675,10 +715,8 @@
   // ---------- draft (so nothing is lost if the page is closed) ----------
   function saveDraft() {
     const f = new FormData(form), d = {};
-    ["reg", "date", "km", "type", "workshop", "invoiceNo", "work", "labour", "other", "followups", "notes"].forEach(k => d[k] = f.get(k) || "");
-    d.parts = $$("#partRows tr").map(tr => ({ part: $(".p-part", tr).value, partNo: $(".p-no", tr).value, qty: $(".p-qty", tr).value, unit: $(".p-unit", tr).value }));
-    d.close = {};
-    $$("#defectList .defect").forEach(el => { const s = $("select", el).value, a = $("input", el).value; if (s || a) d.close[el.dataset.k] = { status: s, action: a }; });
+    ["reg", "date", "km", "type", "workshop", "invoiceNo", "labour", "other", "followups", "notes"].forEach(k => d[k] = f.get(k) || "");
+    d.jobs = jobsOf().filter(j => j.status || j.action || j.parts.some(p => p.part)).map(j => ({ k: j.k, status: j.status, action: j.action, parts: j.parts }));
     d.savedOn = today();   // a draft's date is only kept on the day it was typed
     store.set("draft", d);
     if (form.enteredBy.value) store.set("me", form.enteredBy.value);
@@ -689,12 +727,7 @@
     form.date.value = (d && d.date && d.savedOn === today()) ? d.date : today();
     dateNote();
     form.enteredBy.value = store.get("me", "");
-    $("#partRows").innerHTML = "";
-    if (d) {
-      ["reg", "km", "type", "workshop", "invoiceNo", "work", "labour", "other", "followups", "notes"].forEach(k => { if (form[k] && d[k] != null) form[k].value = d[k]; });
-      (d.parts || []).forEach(p => addPart(p));
-    }
-    if (!$$("#partRows tr").length) addPart();
+    if (d) ["reg", "km", "type", "workshop", "invoiceNo", "labour", "other", "followups", "notes"].forEach(k => { if (form[k] && d[k] != null) form[k].value = d[k]; });
     totals();
   }
   $("#clearForm").addEventListener("click", () => {
@@ -709,18 +742,19 @@
     e.preventDefault();
     $$(".invalid", form).forEach(el => el.classList.remove("invalid"));
     const errs = [];
-    ["reg", "date", "type", "work", "enteredBy"].forEach(k => { if (!String(form[k].value).trim()) { form[k].classList.add("invalid"); errs.push(k); } });
+    form.work.value = workText();
+    if (!form.work.value) { $("#jobList").classList.add("invalid"); errs.push("work"); }
+    ["reg", "date", "type", "enteredBy"].forEach(k => { if (!String(form[k].value).trim()) { form[k].classList.add("invalid"); errs.push(k); } });
     const v = DATA.fleet.find(x => x.reg === form.reg.value);
     const km = Number(form.km.value);
     if (km && v && v.latestKm && km < v.latestKm - 50 && !confirm(`The km (${fmt(km)}) is lower than the latest known for this vehicle (${fmt(v.latestKm)}). Save anyway?`)) return;
     const file = form.invoice.files[0];
     if (file && file.size > 15 * 1024 * 1024) { errs.push("invoice"); form.invoice.classList.add("invalid"); }
-    if (errs.length) { $("#formMsg").textContent = "Please complete the highlighted fields" + (errs.includes("invoice") ? " (invoice must be under 15 MB)" : "") + "."; return; }
+    if (errs.length) { $("#formMsg").textContent = "Please complete the highlighted fields – at least one job needs what was done" + (errs.includes("invoice") ? " (invoice must be under 15 MB)" : "") + "."; return; }
     $("#formMsg").textContent = "";
     const btn = $("#submitBtn"); btn.disabled = true; btn.textContent = "Saving…";
     try {
-      const close = $$("#defectList .defect").map(el => ({ r: el.dataset.r, sid: el.dataset.sid, item: el.dataset.item, status: $("select", el).value, action: $("input", el).value.trim() }))
-        .filter(c => c.status);
+      const close = jobsOf().filter(j => j.k && j.status).map(j => ({ r: j.r, sid: j.sid, item: j.item, status: j.status, action: j.action }));
       const payload = {
         key: CFG.APP_KEY, kind: "work", ckey: store.get("ckey", ""), id: "W-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 6),
         row: { "Date": form.date.value, "Matrícula": form.reg.value, "Type": form.type.value, "Km": form.km.value, "Workshop": form.workshop.value.trim(),

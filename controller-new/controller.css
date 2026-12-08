@@ -232,3 +232,17 @@ details.fold[open] summary{margin-bottom:10px}
 .wpact .err{margin-right:auto}
 #defectList .defect select{min-width:190px}
 @media(max-width:700px){.trow{grid-template-columns:90px 1fr}.trow small{grid-column:2}}
+/* jobs: one box per fault / extra job, its parts underneath */
+#jobList{display:grid;gap:10px;margin-bottom:10px}
+.job{border:1px solid #e2e8f0;border-radius:12px;padding:10px 12px;background:#fff}
+.job.on{border-color:#16a34a;background:#f6fdf8;box-shadow:inset 4px 0 0 #16a34a}
+.job.other{border-style:dashed}.job.other.on{border-style:solid}
+.jhead{display:flex;gap:12px;justify-content:space-between;align-items:flex-start;margin-bottom:6px}
+.jhead .what{font-size:14px}.jhead .what small{color:var(--muted)}
+.jhead .jstat{margin:0;width:auto;min-width:190px}
+.job .jwork{margin:0;resize:vertical;min-height:40px}
+.jparts{margin-top:8px;padding-top:6px;border-top:1px dashed #d6dde6}
+.jparts .parts{margin-bottom:4px}
+#jobList.invalid .job.other{border-color:#dc2626}
+.costbox{border:1px solid #e2e8f0;border-radius:12px;padding:10px 14px;margin:12px 0;background:#f8fafc}
+@media (max-width:760px){.jhead{flex-direction:column}.jhead .jstat{width:100%}}

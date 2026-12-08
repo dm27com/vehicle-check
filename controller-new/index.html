@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex">
 <title>Fleet Controller – LBH Vehicles</title>
 <link rel="icon" href="../icons/icon-192.png">
-<link rel="stylesheet" href="controller.css?v=new1">
+<link rel="stylesheet" href="controller.css?v=new2">
 </head>
 <body>
 <header class="top">
@@ -103,15 +103,11 @@
         <label>Type of work *<select name="type" required></select></label>
         <label>Workshop / mechanic<input name="workshop" list="workshops"></label>
       </div>
-      <label>Work done (one job per line) *<textarea name="work" rows="3" required placeholder="e.g. Rear brake pads replaced&#10;Tailgate latch repaired"></textarea></label>
-      <div id="defectCard"><h3>Faults on this vehicle – what did this job do?</h3><div id="defectList" class="muted"></div></div>
-      <details id="dParts" class="fold">
-        <summary>Parts &amp; costs <span id="costSum" class="muted"></span></summary>
-        <table class="parts">
-          <thead><tr><th style="width:34%">Part</th><th style="width:20%">Part no.</th><th style="width:9%">Qty</th><th style="width:15%">Unit cost</th><th style="width:15%" class="num">Line</th><th></th></tr></thead>
-          <tbody id="partRows"></tbody>
-        </table>
-        <button type="button" id="addPart" class="btn sec sm">+ Add part</button>
+      <textarea name="work" class="hidden"></textarea>
+      <h3>Jobs done <small class="muted">– type what was done in each box, then its parts</small></h3>
+      <div id="jobList"></div>
+      <button type="button" id="addJob" class="btn sec sm">＋ Another job (not a listed fault)</button>
+      <div class="costbox">
         <div class="grid g4">
           <label>Parts<output id="partsTotal" class="out">0</output></label>
           <label>Labour<input type="number" name="labour" min="0" step="0.01"></label>
@@ -122,7 +118,7 @@
           <label>Invoice no.<input name="invoiceNo"></label>
           <label class="span3">Invoice / quote (PDF or photo)<input type="file" name="invoice" accept="application/pdf,image/*"></label>
         </div>
-      </details>
+      </div>
       <details class="fold">
         <summary>Still to do &amp; notes</summary>
         <label>Work still needed on this vehicle (one per line) – stays on the list until closed
@@ -145,6 +141,6 @@
 
 <script src="../config.js"></script>
 <script src="../data.js"></script>
-<script src="controller.js?v=new1"></script>
+<script src="controller.js?v=new2"></script>
 </body>
 </html>
