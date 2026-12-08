@@ -246,3 +246,6 @@ details.fold[open] summary{margin-bottom:10px}
 #jobList.invalid .job.other{border-color:#dc2626}
 .costbox{border:1px solid #e2e8f0;border-radius:12px;padding:10px 14px;margin:12px 0;background:#f8fafc}
 @media (max-width:760px){.jhead{flex-direction:column}.jhead .jstat{width:100%}}
+
+/* gold line under the dark blue header */
+.top{border-bottom:4px solid var(--accent,#f5a623)}
