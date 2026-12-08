@@ -446,7 +446,7 @@ function onEdit(e) { dataChanged_(); }   // someone typed in the Sheet
 function readyKey_(kind, secret) {
   const day = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyyMMdd");   // "days to go" etc. change at midnight
   const h = secret ? Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_1, String(secret))).slice(0, 16) : "all";
-  return kind + ":" + h + ":" + dataVer_() + ":" + day + ":r42";   // r42: bump when report layouts change, so old ready-made copies are not served
+  return kind + ":" + h + ":" + dataVer_() + ":" + day + ":r43";   // r42: bump when report layouts change, so old ready-made copies are not served
 }
 function cachePut_(key, str) {   // a cache value is limited to 100 KB, so long text is stored in pieces
   try {
@@ -2342,8 +2342,8 @@ function tab5Html_(ss, state, sites, title, year, onlyReg) {
   const closeSite = function () { if (siteTot) body += sumRow("Total " + esc_(siteTot.name), siteTot, "#d6e2ee"); };
   vs.forEach(function (v) {
     const b = byReg[normReg_(v.reg)];
-    b.lines.sort(function (a, c) { return (a.d || 0) - (c.d || 0); });
-    b.jobs.sort(function (a, c) { return (a.d || 0) - (c.d || 0); });
+    b.lines.sort(function (a, c) { return (c.d || 0) - (a.d || 0); });   // most recent first
+    b.jobs.sort(function (a, c) { return (c.d || 0) - (a.d || 0); });
     if (!b.lines.length && !b.jobs.length) return;
     if (v.site !== lastSite) {
       closeSite(); siteTot = { name: v.site, n: 0, un: 0, wj: 0, cost: 0 };
@@ -2374,10 +2374,10 @@ function tab5Html_(ss, state, sites, title, year, onlyReg) {
   closeSite();
   if (body) body += '<tr style="background:#0b3d5c;color:#fff;font-weight:bold"><td colspan="5">GRAND TOTAL <span style="font-weight:normal">' + count + " part line" + (count === 1 ? "" : "s") +
     (whole ? " · " + whole + " priced only in a whole-job total" : "") + (uncosted ? " · " + uncosted + " not yet costed" : "") + '</span></td><td class="n">' + fmtNum_(total) + " " + cur + "</td></tr>";
-  return pageHead_("Jobs & parts used" + (y ? " " + y : "") + " – " + title, jobCount + " jobs · " + count + " part lines · parts total " + fmtNum_(total) + " " + cur + " · by depot, then vehicle · Tab 5", ss) +
+  return pageHead_("Jobs & parts used" + (y ? " " + y : "") + " – " + title, jobCount + " job" + (jobCount === 1 ? "" : "s") + " · " + count + " part lines · parts total " + fmtNum_(total) + " " + cur + " · by depot, then vehicle · Tab 5", ss) +
     "<table><tr><th>Date</th><th>Job / part</th><th>Qty / part no.</th><th>Workshop</th><th>From</th><th class=n>Cost " + cur + "</th></tr>" +
     (body || '<tr><td colspan="6" class="grey">No jobs or parts recorded' + (y ? " in " + y : "") + "</td></tr>") + "</table>" +
-    '<div class="key">Each vehicle shows its jobs done first (with the whole job cost, not added to the totals), then the parts used. Totals are parts costs.</div>' +
+    '<div class="key">Most recent first. Each vehicle shows its jobs done first (with the whole job cost, not added to the totals), then the parts used. Totals are parts costs.</div>' +
     (uncosted || whole ? '<div class="key">Totals are parts costs only. A workshop job\'s parts cost is one figure for the whole job, shown on its first line ("job parts"). Older imported reports only have one figure for the whole job, parts and labour together ("whole job"), so it is shown but not added to the parts total. Lines "not yet costed" get a price when accounts enter the job cost.</div>' : "");
 }
 
