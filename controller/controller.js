@@ -55,7 +55,7 @@
     // fresh data arrived while the page is in use: update what is on screen without losing anything being typed
     if (!typing) vehicleChanged();
     const cur = ($("#tabs button.on") || {}).dataset;
-    if (cur && ["vehicle", "fleet", "recent"].includes(cur.tab) && !typing) { const y = scrollY; showTab(cur.tab); scrollTo(0, y); }
+    if (cur && ["today", "vehicles"].includes(cur.tab) && !typing) { const y = scrollY; showTab(cur.tab); scrollTo(0, y); }
   }
   async function load(useSaved) {
     const ckey = store.get("ckey", "");
@@ -113,21 +113,34 @@
   $("#reload").addEventListener("click", () => load());
 
   // ---------- tabs ----------
-  const TABS = ["vehicle", "work", "fleet", "recent", "reports"];
+  // three areas: Today (what needs action), Vehicles (list → one page per vehicle), Reports
+  const TABS = ["today", "vehicles", "reports"];
   function showTab(t) {
-    if (!TABS.includes(t)) t = "vehicle";
+    if (["vehicle", "fleet", "recent", "work"].includes(t)) t = "vehicles";   // old links and bookmarks
+    if (!TABS.includes(t)) t = "today";
     $$("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === t));
     TABS.forEach(x => $("#tab-" + x).classList.toggle("hidden", x !== t));
-    if (t === "vehicle") renderVehicle();
+    if (t === "today") renderToday();
+    if (t === "vehicles") renderVehiclesTab();
     if (t === "reports") openReports();
-    history.replaceState(null, "", "#" + t + (t === "vehicle" && $("#vsel").value ? "/" + normReg($("#vsel").value) : ""));
+    history.replaceState(null, "", "#" + (t === "vehicles" && $("#vsel").value ? "vehicle/" + normReg($("#vsel").value) : t));
   }
-  $$("#tabs button").forEach(b => b.addEventListener("click", () => showTab(b.dataset.tab)));
+  function renderVehiclesTab() {
+    const one = !!$("#vsel").value;
+    $("#vlist").classList.toggle("hidden", one); $("#vpage").classList.toggle("hidden", !one);
+    if (one) renderVehicle(); else renderFleet();
+  }
+  function openVehicle(reg) { $("#vsel").value = reg; showTab("vehicles"); scrollTo(0, 0); }
+  $("#backList").addEventListener("click", () => { closeWork(); $("#vsel").value = ""; showTab("vehicles"); scrollTo(0, 0); });
+  $$("#tabs button").forEach(b => b.addEventListener("click", () => {
+    if (b.dataset.tab === "vehicles") { closeWork(); $("#vsel").value = ""; }   // the Vehicles button always shows the list
+    showTab(b.dataset.tab); scrollTo(0, 0);
+  }));
   // #vehicle/ACI668MC (the link in the controller emails) opens that vehicle's summary
   function route() {
     const [t, r] = location.hash.replace("#", "").split("/");
     if (r && DATA) { const v = DATA.fleet.find(x => normReg(x.reg) === normReg(decodeURIComponent(r))); if (v) $("#vsel").value = v.reg; }
-    showTab(t || "vehicle");
+    showTab(r ? "vehicles" : (t || "today"));
   }
   window.addEventListener("hashchange", () => { if (DATA && location.hash.indexOf("#vehicle/") === 0) route(); });
   const normReg = s => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
@@ -141,7 +154,7 @@
         .map(v => `<option value="${esc(v.reg)}"${v.openDefects ? ' class="fault"' : ""}>${esc(v.reg)} – ${esc(v.make)}${v.active ? "" : " (inactive)"}${v.openDefects ? " ⚠ " + v.openDefects + " fault" + (v.openDefects > 1 ? "s" : "") : ""}</option>`).join("") + "</optgroup>").join("");
     sel.value = cur; shadeReg();
     const vs = $("#vsel"), vcur = vs.value;
-    vs.innerHTML = sel.innerHTML.replace('<option value="">– choose vehicle –</option>', '<option value="">📋 Latest checks – all vehicles</option>'); vs.value = vcur; vs.classList.toggle("fault", !!(vs.selectedOptions[0] && vs.selectedOptions[0].classList.contains("fault")));
+    vs.innerHTML = sel.innerHTML; vs.value = vcur; vs.classList.toggle("fault", !!(vs.selectedOptions[0] && vs.selectedOptions[0].classList.contains("fault")));
     form.type.innerHTML = '<option value="">– choose –</option>' + DATA.types.map(t => `<option>${esc(t)}</option>`).join("");
     const parts = new Set((window.SERVICE_PARTS || []).map(p => p.en).concat(Object.keys(DATA.parts || {})));
     $("#partNames").innerHTML = [...parts].sort().map(p => `<option value="${esc(p)}">`).join("");
@@ -153,8 +166,8 @@
 
   // ---------- fleet status ----------
   function renderFleet() {
-    const site = $("#siteFilter").value, act = $("#onlyActive").checked;
-    const rows = DATA.fleet.filter(v => (!site || v.site === site) && (!act || v.active));
+    const site = $("#siteFilter").value, act = $("#onlyActive").checked, q = $("#vsearch").value.trim().toLowerCase().replace(/\s+/g, "");
+    const rows = DATA.fleet.filter(v => (!site || v.site === site) && (!act || v.active) && (!q || (v.reg + v.make).toLowerCase().replace(/\s+/g, "").includes(q)));
     // grouped by site, then vehicle type (make/model), then registration
     const cmp = (x, y) => String(x || "").localeCompare(String(y || ""), "en", { sensitivity: "base", numeric: true });
     rows.sort((a, b) => cmp(a.site, b.site) || cmp(a.make, b.make) || cmp(a.reg, b.reg));
@@ -167,15 +180,46 @@
         <td><span class="pill p-${esc(v.status.split(" ")[0])}">${esc(v.label || v.status)}</span></td><td class="num">${fmt(v.latestKm)}</td>
         <td class="num">${fmt(v.nextKm)}</td><td class="num">${fmt(v.kmTo)}</td><td>${esc(v.nextDate)}</td><td>${esc(v.lastService)}</td>
         <td>${esc(v.lastCheck) || '<span class="muted">never</span>'}</td><td class="num">${v.openDefects || ""}</td></tr>`).join("") + "</tbody>";
-    $$("#fleetTable tbody tr").forEach(tr => tr.addEventListener("click", () => { $("#vsel").value = tr.dataset.reg; showTab("vehicle"); scrollTo(0, 0); }));
+    $$("#fleetTable tbody tr").forEach(tr => tr.addEventListener("click", () => openVehicle(tr.dataset.reg)));
   }
+  $("#vsearch").addEventListener("input", renderFleet);
+  $("#vsearch").addEventListener("keydown", e => { const r = $("#fleetTable tbody tr"); if (e.key === "Enter" && r) openVehicle(r.dataset.reg); });
   $("#siteFilter").addEventListener("change", renderFleet);
   $("#onlyActive").addEventListener("change", renderFleet);
 
   function renderRecent() {
-    $("#recentTable").innerHTML = `<thead><tr><th>Date</th><th>Matrícula</th><th>Type</th><th>Workshop</th><th>Work</th><th class="num">Total (${esc(DATA.currency)})</th></tr></thead><tbody>` +
-      (DATA.recent.length ? DATA.recent.map(r => `<tr><td>${esc(r.date)}</td><td><b>${esc(r.reg)}</b></td><td>${esc(r.type)}${srcTag(r)}</td><td>${esc(r.workshop)}</td><td>${esc(r.work)}</td><td class="num">${r.total != null ? fmt(r.total) : '<span class="muted">to cost</span>'}</td></tr>`).join("")
-        : '<tr><td colspan="6" class="muted">Nothing recorded yet.</td></tr>') + "</tbody>";
+    const since = Date.now() - 7 * 864e5, list = (DATA.work || []).filter(w => (w.rec || w.t) >= since).sort((a, b) => (b.rec || b.t) - (a.rec || a.t));
+    $("#recentTable").innerHTML = `<thead><tr><th>Date</th><th>Matrícula</th><th>Type</th><th>Work</th><th class="num">Total (${esc(DATA.currency)})</th></tr></thead><tbody>` +
+      (list.length ? list.map(r => `<tr data-reg="${esc(r.reg)}"><td>${esc(r.date)}</td><td><b>${esc(r.reg)}</b></td><td>${esc(r.type)}${srcTag(r)}</td><td>${esc(r.work)}</td><td class="num">${r.total != null ? fmt(r.total) : '<span class="muted">to cost</span>'}</td></tr>`).join("")
+        : '<tr><td colspan="5" class="muted">No work recorded in the last 7 days.</td></tr>') + "</tbody>";
+    $$("#recentTable tbody tr[data-reg]").forEach(tr => tr.addEventListener("click", () => openVehicle(tr.dataset.reg)));
+  }
+
+  // ---------- Today: only what needs action ----------
+  function renderToday() {
+    if (!DATA) return;
+    const act = DATA.fleet.filter(v => v.active), byReg = {}; act.forEach(v => byReg[v.reg] = v);
+    const off = act.filter(v => v.operational === false);
+    const faults = {}; DATA.defects.forEach(d => { if (byReg[d.reg]) (faults[d.reg] = faults[d.reg] || []).push(d); });
+    const fregs = Object.keys(faults).sort((a, b) => faults[b].some(d => d.item === START_ITEM) - faults[a].some(d => d.item === START_ITEM) || faults[b].length - faults[a].length);
+    const svc = act.filter(v => /^(OVERDUE|Due)/.test(v.status)).sort((a, b) => (a.status === "OVERDUE" ? 0 : 1) - (b.status === "OVERDUE" ? 0 : 1) || (a.kmTo ?? 1e9) - (b.kmTo ?? 1e9));
+    const docs = []; act.forEach(v => (v.expiries || []).forEach(e => { if (e.days != null && e.days <= 30) docs.push({ v, e }); })); docs.sort((a, b) => a.e.days - b.e.days);
+    const missed = act.filter(v => !v.check || v.check.days > 7).sort((a, b) => (b.check ? b.check.days : 1e9) - (a.check ? a.check.days : 1e9));
+    const nFaults = Object.values(faults).reduce((t, l) => t + l.length, 0);
+    $("#todayTiles").innerHTML = [[act.length, "vehicles", ""], [off.length, "off the road", off.length ? "bad" : ""], [nFaults, "open faults", nFaults ? "warn" : ""],
+      [svc.filter(v => v.status === "OVERDUE").length, "services overdue", svc.some(v => v.status === "OVERDUE") ? "bad" : ""], [svc.filter(v => v.status !== "OVERDUE").length, "services due soon", ""],
+      [docs.filter(x => x.e.days < 0).length, "documents expired", docs.some(x => x.e.days < 0) ? "bad" : ""], [missed.length, "no check for 7+ days", missed.length ? "warn" : ""]]
+      .map(x => `<div class="tile ${x[2]}"><b>${x[0]}</b><span>${x[1]}</span></div>`).join("");
+    const box = (id, title, n, rows, empty) => { $(id).innerHTML = `<h2>${title} ${n ? `<span class="count">${n}</span>` : ""}</h2>` + (n ? `<div class="tlist">${rows}</div>` : `<p class="muted">${empty}</p>`); };
+    const row = (reg, main, side, cls) => `<div class="trow ${cls || ""}" data-reg="${esc(reg)}"><b>${esc(reg)}</b><span>${main}</span><small>${side || ""}</small></div>`;
+    box("#tOff", "⛔ Off the road", off.length, off.map(v => row(v.reg, esc(v.opWhy || "Not operational"), esc(v.site), "bad")).join(""), "Every vehicle is operational.");
+    box("#tFaults", "⚠ Vehicles with faults", fregs.length, fregs.map(r => { const l = faults[r], first = l[0];
+      return row(r, `${l.length} fault${l.length > 1 ? "s" : ""} – ${esc(first.item)}${l.length > 1 ? " …" : ""}`, "since " + esc(l.map(d => d.date).sort((x, y) => new Date(x) - new Date(y))[0] || first.date), l.some(d => d.item === START_ITEM) ? "bad" : ""); }).join(""), "No open faults.");
+    box("#tService", "🔧 Service due", svc.length, svc.map(v => row(v.reg, esc(v.label || v.status), v.kmTo != null ? fmt(v.kmTo) + " km to go" : esc(v.nextDate || ""), v.status === "OVERDUE" ? "bad" : "")).join(""), "No services due.");
+    box("#tDocs", "📄 Documents", docs.length, docs.map(x => row(x.v.reg, esc(x.e.what) + " " + esc(x.e.date), x.e.days < 0 ? "EXPIRED" : x.e.days + " days", x.e.days < 0 ? "bad" : "")).join(""), "No documents expiring in the next 30 days.");
+    box("#tMissed", "📋 No driver check for 7+ days", missed.length, missed.map(v => row(v.reg, esc(v.make), v.check ? "last " + esc(v.check.date) : "never")).join(""), "Every vehicle was checked this week.");
+    $$("#tab-today .trow").forEach(el => el.addEventListener("click", () => openVehicle(el.dataset.reg)));
+    renderFeed($("#tChecks"));
   }
 
   const srcTag = r => r.src === "supervisor" ? ` <span class="tag t-grey" title="Sent from the supervisor app${r.by ? " by " + esc(r.by) : ""}">supervisor app</span>` : "";
@@ -193,7 +237,8 @@
     const vs = $("#vsel"), v = DATA && DATA.fleet.find(x => x.reg === vs.value), out = $("#vsum");
     vs.classList.toggle("fault", !!(vs.selectedOptions[0] && vs.selectedOptions[0].classList.contains("fault")));
     if (!DATA) return;
-    if (!v) return renderFeed();
+    $("#workHolder").appendChild(form);   // keep the work panel safe while the page is redrawn
+    if (!v) { $("#vsel").value = ""; return renderVehiclesTab(); }
     const c = v.check, ds = DATA.defects.filter(d => d.reg === v.reg)
       .sort((a, b) => (b.item === START_ITEM) - (a.item === START_ITEM));
     const startOpen = c && ds.find(d => d.item === START_ITEM && (d.sid === c.sid || (d.also || []).includes(c.sid))); // the problem from the newest check
@@ -232,19 +277,23 @@
       </div>
       <div class="startban s-${st[0]}"><span class="ico">${st[1]}</span><div><b>${esc(st[2])}</b><small>${st[3]}</small></div></div>
       <div class="card">
-        <h2>Problems ${ds.length ? `<span class="count">${ds.length}</span>` : ""}</h2>
-        ${ds.length ? `<ol class="probs">${ds.map(d => `<li class="${d.item === START_ITEM ? "first" : ""}">
-            <div><b>${esc(d.item)}</b>: ${esc(d.problem)}${d.latest ? `<br><span class="muted">Latest: ${esc(d.latest)}</span>` : ""}${d.photo ? ` · <a href="${esc(d.photo)}" target="_blank" rel="noopener">📷 photo</a>` : ""}</div>
-            <small>${esc(d.date)}${d.times > 1 ? ` · <b>reported ${d.times}× – last ${esc(d.last)}</b>` : ""} · ${esc(d.by)} · <span class="pill ${d.status === "In progress" ? "p-Due" : "p-OVERDUE"}">${esc(d.status)}</span></small></li>`).join("")}</ol>`
-          : '<p class="muted">No open problems on this vehicle.</p>'}
+        <div class="phead"><h2>Open faults ${ds.length ? `<span class="count">${ds.length}</span>` : ""}</h2>
+          <span class="pbtns">${ds.length > 1 ? '<button type="button" class="btn sec sm" id="fixTicked" disabled>✓ Fixed – ticked faults</button>' : ""}
+          <button type="button" class="btn sm" id="addWork">＋ Record work</button></span></div>
+        ${ds.length ? `<ol class="probs fx">${ds.map(d => `<li class="${d.item === START_ITEM ? "first" : ""}">
+            ${ds.length > 1 ? `<input type="checkbox" class="ftick" data-fk="${esc(d.sid + "|" + d.item)}" title="Tick to record several faults as one job">` : ""}
+            <div class="ptxt"><div><b>${esc(d.item)}</b>: ${esc(d.problem)}${d.latest ? `<br><span class="muted">Latest: ${esc(d.latest)}</span>` : ""}${d.photo ? ` · <a href="${esc(d.photo)}" target="_blank" rel="noopener">📷 photo</a>` : ""}</div>
+            <small>${esc(d.date)}${d.times > 1 ? ` · <b>reported ${d.times}× – last ${esc(d.last)}</b>` : ""} · ${esc(d.by)} · <span class="pill ${d.status === "In progress" ? "p-Due" : "p-OVERDUE"}">${esc(d.status)}</span></small></div>
+            <button type="button" class="btn sec sm fixone" data-fk="${esc(d.sid + "|" + d.item)}">✓ Fixed</button></li>`).join("")}</ol>`
+          : '<p class="muted">No open faults on this vehicle.</p>'}
       </div>
+      <div id="workSlot"></div>
       <div id="jobBox"></div>
       ${workCard(v)}
-      <div class="actions"><button type="button" class="btn sec" id="goFeed">← Latest checks</button>
+      <div class="vacts">
         ${(DATA.me || {}).all ? '<button type="button" class="btn sec" id="goJob">🧾 Job card</button>' : ""}
         <button type="button" class="btn sec" id="goChecks">📋 Driver checklists</button>
-        <button type="button" class="btn sec" id="goCosts">💰 Cost list ${new Date().getFullYear()}</button>
-        <button type="button" class="btn" id="goWork">Record work on ${esc(v.reg)} →</button></div>`;
+        <button type="button" class="btn sec" id="goCosts">💰 Cost list ${new Date().getFullYear()}</button></div>`;
     if ($("#goJob")) {   // job cards: fleet controller only, not depot logins
       $("#goJob").addEventListener("click", () => jobCard(v, ds));
       if (JOB.open === v.reg) jobCard(v, ds);
@@ -252,12 +301,37 @@
     $("#goChecks").addEventListener("click", () => { REP.tab = 4; REP.veh = v.reg; REP.checkId = ""; showTab("reports"); });
     $("#goCosts").addEventListener("click", () => openPrintable({ action: "ledger", reg: v.reg, year: new Date().getFullYear() }, true));
     $$("[data-op]", out).forEach(b => b.addEventListener("click", () => setOp(v, b.dataset.op)));
-    $("#goFeed").addEventListener("click", () => { $("#vsel").value = ""; showTab("vehicle"); scrollTo(0, 0); });
-    $("#goWork").addEventListener("click", () => {
-      form.reg.value = v.reg; shadeReg(); vehicleChanged(); saveDraft(); showTab("work"); scrollTo(0, 0);
-    });
+    $("#addWork").addEventListener("click", () => openWork(v, []));
+    $$(".fixone", out).forEach(b => b.addEventListener("click", () => openWork(v, [b.dataset.fk])));
+    const ticked = () => $$(".ftick:checked", out).map(c => c.dataset.fk);
+    $$(".ftick", out).forEach(c => c.addEventListener("change", () => { const n = ticked().length, b = $("#fixTicked"); b.disabled = !n; b.textContent = "✓ Fixed – " + (n ? n + " ticked fault" + (n > 1 ? "s" : "") : "ticked faults"); }));
+    if ($("#fixTicked")) $("#fixTicked").addEventListener("click", () => openWork(v, ticked()));
+    if (WP.open && WP.reg === v.reg) $("#workSlot").appendChild(form);   // the panel stays open while the page refreshes
   }
-  $("#vsel").addEventListener("change", () => { showTab("vehicle"); scrollTo(0, 0); });
+  $("#vsel").addEventListener("change", () => { closeWork(); showTab("vehicles"); scrollTo(0, 0); });
+
+  // ---------- the work panel on a vehicle page: "Fixed" on a fault, or "Record work" ----------
+  const WP = { open: false, reg: "" };
+  function openWork(v, fix) {
+    if (form.reg.value && form.reg.value !== v.reg && workText()) {
+      if (!confirm("There is unsaved work for " + form.reg.value + ". Discard it and start on " + v.reg + "?")) return openVehicle(form.reg.value);
+      store.del("draft"); const me = form.enteredBy.value; form.reset(); restoreDraft(); form.enteredBy.value = me;
+    }
+    if (form.reg.value !== v.reg) { form.reg.value = v.reg; vehicleChanged(); }
+    let first = null;
+    $$("#jobList .job.fault").forEach(el => { if (fix.includes(el.dataset.k)) { $(".jstat", el).value = "Closed"; el._sync(); first = first || el; } });
+    if (fix.length && !form.type.value && DATA.types.includes("Repair")) form.type.value = "Repair";
+    if (!form.km.value && v.latestKm) form.km.value = v.latestKm;
+    if (!form.enteredBy.value) form.enteredBy.value = store.get("me", "") || ((DATA.me || {}).name || "");
+    $("#wpTitle").textContent = (fix.length ? "✓ Fixed – " : "Record work – ") + v.reg;
+    WP.open = true; WP.reg = v.reg; $("#workSlot").appendChild(form);
+    totals(); saveDraft(); dateNote();
+    form.scrollIntoView({ behavior: "smooth", block: "start" });
+    const target = first || $("#jobList .job.other:last-child") || $("#jobList .job");
+    setTimeout(() => target && $(".jwork", target).focus(), 300);
+  }
+  function closeWork() { WP.open = false; $("#workHolder").appendChild(form); }
+  $("#cancelWork").addEventListener("click", () => closeWork());
 
   // ---------- job card: the vehicle's open faults + any extra jobs, printed for the workshop to fill in by hand ----------
   const JOB = { open: "", reg: "", skip: {}, extra: [], workshop: "", notes: "" };
@@ -361,13 +435,13 @@
   }
 
   // latest driver checks, newest received at the top, problems highlighted
-  function renderFeed() {
-    const list = DATA.checks || [];
+  function renderFeed(target) {
+    const list = (DATA.checks || []).slice(0, 12);
     const badge = c => c.closed && (c.starts === "No" || c.problems) ? `<span class="tag t-grey">✓ ${c.problems} fault${c.problems === 1 ? "" : "s"} closed</span>`
       : c.starts === "No" ? '<span class="tag t-bad">⛔ WILL NOT START</span>'
       : c.result === "ALL OK" ? '<span class="tag t-ok">✓ All OK</span>'
       : `<span class="tag t-bad">⚠ ${c.problems} problem${c.problems === 1 ? "" : "s"}</span>` + (c.running === "No" ? ' <span class="tag t-warn">Not running well</span>' : "");
-    $("#vsum").innerHTML = `<div class="card"><h2>Latest checks <span class="muted small">– newest received first · click one to open the vehicle</span></h2>
+    target.innerHTML = `<h2>Latest driver checks <span class="muted small">– newest received first · click one to open the vehicle</span></h2>
       ${list.length ? `<div class="feed">${list.map(c => `
         <div class="chk ${(c.starts === "No" || c.problems) && !c.closed ? "bad" : "ok"}" data-reg="${esc(c.reg)}">
           <div class="chead"><span class="when">${esc(c.received)}</span><b class="reg">${esc(c.reg)}</b><span class="muted">${esc(c.make)} · ${esc(c.site)}</span>${badge(c)}${c.edits ? ' <span class="tag t-grey">edited</span>' : ""}</div>
@@ -375,8 +449,8 @@
           ${c.details ? `<ul class="pd">${c.details.split("\n").filter(Boolean).map(l => { const i = l.indexOf(": "); return `<li>${i > 0 ? `<b>${esc(l.slice(0, i))}</b>: ${esc(l.slice(i + 2))}` : esc(l)}</li>`; }).join("")}</ul>` : ""}
           ${c.warnings ? `<div class="warnl">⚠ ${esc(c.warnings)}</div>` : ""}
           ${c.notes ? `<div class="meta">📝 <b>Controller:</b> ${esc(c.notes)}</div>` : ""}
-        </div>`).join("")}</div>` : '<p class="muted">No checks received yet.</p>'}</div>`;
-    $$("#vsum .chk").forEach(el => el.addEventListener("click", () => { $("#vsel").value = el.dataset.reg; showTab("vehicle"); scrollTo(0, 0); }));
+        </div>`).join("")}</div>` : '<p class="muted">No checks received yet.</p>'}`;
+    $$(".chk", target).forEach(el => el.addEventListener("click", () => openVehicle(el.dataset.reg)));
   }
 
   // ---------- operational status ----------
@@ -388,7 +462,7 @@
       const res = await fetch(CFG.ENDPOINT, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, redirect: "follow",
         body: JSON.stringify({ key: CFG.APP_KEY, kind: "opstatus", ckey: store.get("ckey", ""), reg: v.reg, set, note, by: (DATA.me || {}).name || "" }) });
       const j = await res.json(); if (!j.ok) throw new Error(j.error);
-      const keep = v.reg; await load(); $("#vsel").value = keep; showTab("vehicle");
+      const keep = v.reg; await load(); $("#vsel").value = keep; showTab("vehicles");
     } catch (e) { alert("Could not save: " + e.message); }
   }
 
@@ -543,15 +617,7 @@
     $("#vehInfo").innerHTML = v ? [esc(v.site), esc(v.make), `<span class="pill p-${esc(v.status.split(" ")[0])}">${esc(v.label || v.status)}</span>`,
       v.latestKm ? "latest " + fmt(v.latestKm) + " km" : "", v.nextKm ? "next service " + fmt(v.nextKm) + " km" + (v.kmTo != null ? " (" + fmt(v.kmTo) + " to go)" : "") : "",
       v.nextDate ? "date limit " + esc(v.nextDate) : "", v.interval ? "every " + fmt(v.interval) + " km" : ""].filter(Boolean).join(" · ") : "";
-    const ds = DATA ? DATA.defects.filter(d => d.reg === form.reg.value) : [];
-    const saved = store.get("draft", {}).close || {};
-    $("#defectList").innerHTML = !v ? "Choose a vehicle." : !ds.length ? '<span class="muted">No open defects on this vehicle.</span>' :
-      ds.map(d => { const k = d.sid + "|" + d.item, s = saved[k] || {};
-        return `<div class="defect" data-k="${esc(k)}" data-r="${d.r}" data-sid="${esc(d.sid)}" data-item="${esc(d.item)}">
-          <div class="what"><b>${esc(d.item)}</b>: ${esc(d.problem)}${d.latest ? `<br><span class="muted">Latest: ${esc(d.latest)}</span>` : ""}<br><small>${esc(d.date)}${d.times > 1 ? ` · reported ${d.times}× – last ${esc(d.last)}` : ""} · ${esc(d.by)} · now ${esc(d.status)}</small></div>
-          <select><option value="">Leave as is</option><option ${s.status === "In progress" ? "selected" : ""}>In progress</option><option ${s.status === "Closed" ? "selected" : ""}>Closed</option></select>
-          <input placeholder="Action taken" value="${esc(s.action || "")}"></div>`; }).join("");
-    $$("#defectList select, #defectList input").forEach(el => el.addEventListener("input", saveDraft));
+    renderJobs(v);
   }
   // vehicles with open faults (defects not yet closed) are shaded in the list, and the box stays shaded when one is chosen
   function shadeReg() { const o = form.reg.selectedOptions[0]; form.reg.classList.toggle("fault", !!(o && o.classList.contains("fault"))); }
@@ -559,13 +625,56 @@
   form.addEventListener("reset", () => setTimeout(shadeReg));
   form.reg.addEventListener("change", vehicleChanged);
 
-  // ---------- parts ----------
-  function addPart(p = {}) {
+  // ---------- jobs: one box per open fault (+ extra jobs); type what was done, then that job's parts ----------
+  const cur = () => (DATA ? DATA.currency : "");
+  function renderJobs(v) {
+    const d = store.get("draft", {}) || {};
+    const saved = {}; (d.reg === form.reg.value ? d.jobs || [] : []).forEach(j => { if (j.k) saved[j.k] = j; });
+    const extra = (d.reg === form.reg.value ? d.jobs || [] : []).filter(j => !j.k);
+    const list = $("#jobList"); list.innerHTML = "";
+    if (!v) { list.innerHTML = '<p class="muted">Choose a vehicle.</p>'; return; }
+    DATA.defects.filter(x => x.reg === v.reg).forEach(x => list.appendChild(jobBox(x, saved[x.sid + "|" + x.item])));
+    extra.forEach(j => list.appendChild(jobBox(null, j)));
+    if (!$$(".job", list).length || !extra.length) list.appendChild(jobBox(null, null));
+    totals();
+  }
+  function jobBox(def, j) {
+    j = j || {};
+    const el = document.createElement("div");
+    el.className = "job" + (def ? " fault" : " other");
+    if (def) Object.assign(el.dataset, { k: def.sid + "|" + def.item, r: def.r, sid: def.sid, item: def.item });
+    el.innerHTML = (def ? `<div class="jhead"><div class="what"><b>${esc(def.item)}</b>: ${esc(def.problem)}${def.latest ? ` <span class="muted">· latest: ${esc(def.latest)}</span>` : ""}
+          <br><small>${esc(def.date)}${def.times > 1 ? ` · reported ${def.times}× – last ${esc(def.last)}` : ""} · ${esc(def.by)} · now ${esc(def.status)}</small></div>
+          <select class="jstat"><option value="">Not this job</option><option value="In progress">Started – in progress</option><option value="Closed">✓ Fixed</option></select></div>`
+        : `<div class="jhead"><div class="what"><b>Other work</b> <span class="muted">– not one of the faults above</span></div><button type="button" class="linkbtn jdel" title="Remove this job">remove</button></div>`) +
+      `<textarea class="jwork" rows="1" placeholder="${def ? "What was done on this fault…" : "What was done, e.g. Oil and filter changed"}"></textarea>
+       <div class="jparts hidden"><table class="parts"><thead><tr><th style="width:36%">Part</th><th style="width:20%">Part no.</th><th style="width:9%">Qty</th><th style="width:15%">Unit cost</th><th style="width:14%" class="num">Line</th><th></th></tr></thead><tbody class="prows"></tbody></table>
+         <button type="button" class="btn sec sm jadd">＋ Part</button> <span class="muted small">No parts? Leave blank.</span></div>`;
+    const st = $(".jstat", el), wk = $(".jwork", el), box = $(".jparts", el);
+    if (st) st.value = j.status || "";
+    wk.value = j.action || "";
+    (j.parts || []).forEach(p => partRow(el, p));
+    const sync = () => {
+      if (st && !st.value && wk.value.trim()) st.value = "Closed";      // typing the work on a fault = it was fixed (change to Started if not)
+      const on = !!wk.value.trim() || !!(st && st.value);
+      if (wk.value.trim()) { box.classList.remove("hidden"); if (!$$(".prows tr", el).length) partRow(el); }   // parts lines come once the work is typed
+      el.classList.toggle("on", on);
+      wk.style.height = "auto"; wk.style.height = Math.max(40, wk.scrollHeight + 2) + "px";
+    };
+    wk.addEventListener("input", sync); if (st) st.addEventListener("change", sync);
+    $(".jadd", el).addEventListener("click", () => { partRow(el); $(".prows tr:last-child .p-part", el).focus(); });
+    const del = $(".jdel", el); if (del) del.addEventListener("click", () => { el.remove(); if (!$$(".job.other", $("#jobList")).length) $("#jobList").appendChild(jobBox(null, null)); totals(); saveDraft(); });
+    el._sync = sync; setTimeout(sync);
+    if (j.parts && j.parts.length) box.classList.remove("hidden");
+    return el;
+  }
+  $("#addJob").addEventListener("click", () => { const el = jobBox(null, null); $("#jobList").appendChild(el); $(".jwork", el).focus(); });
+  function partRow(job, p = {}) {
     const tr = document.createElement("tr");
-    tr.innerHTML = `<td><input class="p-part" list="partNames" value="${esc(p.part || "")}"></td><td><input class="p-no" value="${esc(p.partNo || "")}"></td>
+    tr.innerHTML = `<td><input class="p-part" list="partNames" value="${esc(p.part || "")}" placeholder="Part"></td><td><input class="p-no" value="${esc(p.partNo || "")}"></td>
       <td><input class="p-qty" type="number" min="0" step="any" value="${esc(p.qty || 1)}"></td><td><input class="p-unit" type="number" min="0" step="0.01" value="${esc(p.unit || "")}"></td>
       <td class="num p-line">0</td><td><button type="button" class="btn x" title="Remove">×</button></td>`;
-    $("#partRows").appendChild(tr);
+    $(".prows", job).appendChild(tr);
     $(".x", tr).addEventListener("click", () => { tr.remove(); totals(); saveDraft(); });
     $(".p-part", tr).addEventListener("change", e => {   // remember last part no. / price for this part
       const known = (DATA && DATA.parts || {})[e.target.value];
@@ -574,15 +683,24 @@
     });
     totals();
   }
-  $("#addPart").addEventListener("click", () => { addPart(); $("#partRows tr:last-child .p-part").focus(); });
-  const partsOf = () => $$("#partRows tr").map(tr => ({ part: $(".p-part", tr).value.trim(), partNo: $(".p-no", tr).value.trim(),
-    qty: Number($(".p-qty", tr).value) || 1, unit: Number($(".p-unit", tr).value) || 0 })).filter(p => p.part);
+  const rowsOf = job => $$(".prows tr", job).map(tr => ({ part: $(".p-part", tr).value.trim(), partNo: $(".p-no", tr).value.trim(), qty: $(".p-qty", tr).value, unit: $(".p-unit", tr).value }));
+  const jobsOf = () => $$("#jobList .job").map(el => ({ k: el.dataset.k || "", r: el.dataset.r, sid: el.dataset.sid, item: el.dataset.item,
+    status: el.dataset.k ? $(".jstat", el).value : "", action: $(".jwork", el).value.trim(), parts: rowsOf(el) }));
+  const partsOf = () => jobsOf().filter(j => j.status || j.action).flatMap(j => j.parts).filter(p => p.part)
+    .map(p => ({ part: p.part, partNo: p.partNo, qty: Number(p.qty) || 1, unit: Number(p.unit) || 0 }));
+  // the "Work done" text the server keeps: one line per job
+  const workText = () => jobsOf().map(j => j.k ? (j.status ? j.item + " – " + (j.action || (j.status === "Closed" ? "fixed" : "started")) : (j.action ? j.item + " – " + j.action : "")) : j.action)
+    .filter(Boolean).join("\n");
   function totals() {
     let parts = 0;
-    $$("#partRows tr").forEach(tr => { const l = (Number($(".p-qty", tr).value) || 0) * (Number($(".p-unit", tr).value) || 0); $(".p-line", tr).textContent = fmt(l); parts += l; });
-    $("#partsTotal").textContent = fmt(parts) + " " + (DATA ? DATA.currency : "");
+    $$("#jobList .job").forEach(job => {
+      let jt = 0;
+      $$(".prows tr", job).forEach(tr => { const l = (Number($(".p-qty", tr).value) || 0) * (Number($(".p-unit", tr).value) || 0); $(".p-line", tr).textContent = fmt(l); jt += l; });
+      if (job.dataset.k ? $(".jstat", job).value || $(".jwork", job).value.trim() : $(".jwork", job).value.trim()) parts += jt;
+    });
+    $("#partsTotal").textContent = fmt(parts) + " " + cur();
     const total = parts + (Number(form.labour.value) || 0) + (Number(form.other.value) || 0);
-    $("#grandTotal").textContent = fmt(total) + " " + (DATA ? DATA.currency : "");
+    $("#grandTotal").textContent = fmt(total) + " " + cur();
     return total;
   }
   form.addEventListener("input", () => { totals(); saveDraft(); dateNote(); });
@@ -597,10 +715,8 @@
   // ---------- draft (so nothing is lost if the page is closed) ----------
   function saveDraft() {
     const f = new FormData(form), d = {};
-    ["reg", "date", "km", "type", "workshop", "invoiceNo", "work", "labour", "other", "followups", "notes"].forEach(k => d[k] = f.get(k) || "");
-    d.parts = $$("#partRows tr").map(tr => ({ part: $(".p-part", tr).value, partNo: $(".p-no", tr).value, qty: $(".p-qty", tr).value, unit: $(".p-unit", tr).value }));
-    d.close = {};
-    $$("#defectList .defect").forEach(el => { const s = $("select", el).value, a = $("input", el).value; if (s || a) d.close[el.dataset.k] = { status: s, action: a }; });
+    ["reg", "date", "km", "type", "workshop", "invoiceNo", "labour", "other", "followups", "notes"].forEach(k => d[k] = f.get(k) || "");
+    d.jobs = jobsOf().filter(j => j.status || j.action || j.parts.some(p => p.part)).map(j => ({ k: j.k, status: j.status, action: j.action, parts: j.parts }));
     d.savedOn = today();   // a draft's date is only kept on the day it was typed
     store.set("draft", d);
     if (form.enteredBy.value) store.set("me", form.enteredBy.value);
@@ -611,17 +727,13 @@
     form.date.value = (d && d.date && d.savedOn === today()) ? d.date : today();
     dateNote();
     form.enteredBy.value = store.get("me", "");
-    $("#partRows").innerHTML = "";
-    if (d) {
-      ["reg", "km", "type", "workshop", "invoiceNo", "work", "labour", "other", "followups", "notes"].forEach(k => { if (form[k] && d[k] != null) form[k].value = d[k]; });
-      (d.parts || []).forEach(p => addPart(p));
-    }
-    if (!$$("#partRows tr").length) addPart();
+    if (d) ["reg", "km", "type", "workshop", "invoiceNo", "labour", "other", "followups", "notes"].forEach(k => { if (form[k] && d[k] != null) form[k].value = d[k]; });
     totals();
   }
   $("#clearForm").addEventListener("click", () => {
     if (!confirm("Clear the whole form?")) return;
-    store.del("draft"); form.reset(); form.invoice.value = ""; restoreDraft(); vehicleChanged(); $("#formMsg").textContent = "";
+    const r = form.reg.value, me = form.enteredBy.value;
+    store.del("draft"); form.reset(); form.invoice.value = ""; restoreDraft(); form.reg.value = r; form.enteredBy.value = me; vehicleChanged(); $("#formMsg").textContent = "";
   });
 
   // ---------- submit ----------
@@ -630,18 +742,19 @@
     e.preventDefault();
     $$(".invalid", form).forEach(el => el.classList.remove("invalid"));
     const errs = [];
-    ["reg", "date", "type", "work", "enteredBy"].forEach(k => { if (!String(form[k].value).trim()) { form[k].classList.add("invalid"); errs.push(k); } });
+    form.work.value = workText();
+    if (!form.work.value) { $("#jobList").classList.add("invalid"); errs.push("work"); }
+    ["reg", "date", "type", "enteredBy"].forEach(k => { if (!String(form[k].value).trim()) { form[k].classList.add("invalid"); errs.push(k); } });
     const v = DATA.fleet.find(x => x.reg === form.reg.value);
     const km = Number(form.km.value);
     if (km && v && v.latestKm && km < v.latestKm - 50 && !confirm(`The km (${fmt(km)}) is lower than the latest known for this vehicle (${fmt(v.latestKm)}). Save anyway?`)) return;
     const file = form.invoice.files[0];
     if (file && file.size > 15 * 1024 * 1024) { errs.push("invoice"); form.invoice.classList.add("invalid"); }
-    if (errs.length) { $("#formMsg").textContent = "Please complete the highlighted fields" + (errs.includes("invoice") ? " (invoice must be under 15 MB)" : "") + "."; return; }
+    if (errs.length) { $("#formMsg").textContent = "Please complete the highlighted fields – at least one job needs what was done" + (errs.includes("invoice") ? " (invoice must be under 15 MB)" : "") + "."; return; }
     $("#formMsg").textContent = "";
     const btn = $("#submitBtn"); btn.disabled = true; btn.textContent = "Saving…";
     try {
-      const close = $$("#defectList .defect").map(el => ({ r: el.dataset.r, sid: el.dataset.sid, item: el.dataset.item, status: $("select", el).value, action: $("input", el).value.trim() }))
-        .filter(c => c.status);
+      const close = jobsOf().filter(j => j.k && j.status).map(j => ({ r: j.r, sid: j.sid, item: j.item, status: j.status, action: j.action }));
       const payload = {
         key: CFG.APP_KEY, kind: "work", ckey: store.get("ckey", ""), id: "W-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 6),
         row: { "Date": form.date.value, "Matrícula": form.reg.value, "Type": form.type.value, "Km": form.km.value, "Workshop": form.workshop.value.trim(),
@@ -656,8 +769,8 @@
       if (!j.ok) throw new Error(j.error || "server error");
       store.del("draft"); const me = form.enteredBy.value;
       form.reset(); form.enteredBy.value = me; form.invoice.value = ""; form.date.value = today(); dateNote();
-      toast(`Saved – ${payload.row["Matrícula"]}, total ${fmt(j.total)} ${DATA.currency}`, 5000);
-      await load();
+      toast(`Saved – ${payload.row["Matrícula"]}${j.total ? ", total " + fmt(j.total) + " " + DATA.currency : ""}`, 5000);
+      closeWork(); await load();
     } catch (err) {
       $("#formMsg").textContent = "Not saved: " + err.message + ". Your entries are kept – try again.";
     } finally { btn.disabled = false; btn.textContent = "Save work record"; }

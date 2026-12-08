@@ -196,3 +196,53 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--navy2);b
 .loginmenu hr{border:0;border-top:1px solid #e2e8f0;margin:4px 0}
 .datenote{display:block;color:#b45309;font-weight:600;font-size:12px;margin-top:4px;min-height:0}
 .datenote:empty{display:none}
+
+/* ===== new layout: Today / Vehicles / Reports ===== */
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;margin-bottom:16px}
+.tile{background:#fff;border-radius:14px;padding:14px 16px;box-shadow:0 1px 2px rgba(15,23,42,.05),0 6px 18px -12px rgba(15,23,42,.25);border-left:5px solid #cbd5e1}
+.tile b{display:block;font-size:28px;line-height:1.1;color:var(--ink)}.tile span{color:var(--muted);font-size:13px}
+.tile.bad{border-left-color:#c62828}.tile.bad b{color:#c62828}.tile.warn{border-left-color:#f59e0b}.tile.warn b{color:#b45309}
+.tgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:16px;align-items:start}
+#tWork{grid-column:1/-1}
+.tgrid .card{margin:0}
+.tcard h2{display:flex;align-items:center;gap:8px}
+.tlist{max-height:330px;overflow:auto;margin:0 -6px}
+.trow{display:grid;grid-template-columns:110px minmax(0,1fr) max-content;gap:10px;align-items:baseline;padding:8px 6px;border-bottom:1px solid #eef1f4;cursor:pointer;border-radius:8px}
+.trow:hover{background:#f1f5f9}.trow b{white-space:nowrap}.trow small{color:var(--muted);white-space:nowrap}
+.trow.bad b,.trow.bad small{color:#c62828}
+#tChecks{margin-top:16px}
+#recentTable tbody tr{cursor:pointer}
+.bar #vsearch{flex:1;min-width:200px;max-width:340px}
+.vbar{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:12px}
+.vbar select{min-width:260px}
+.phead{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.phead h2{margin:0}.pbtns{display:flex;gap:8px;flex-wrap:wrap}
+.probs.fx li{display:flex;align-items:flex-start;gap:10px}
+.probs.fx .ptxt{flex:1}.probs.fx .ftick{margin-top:5px;width:18px;height:18px}
+.probs.fx .fixone{white-space:nowrap}
+.vacts{display:flex;gap:10px;flex-wrap:wrap;margin:16px 0}
+.workpanel{border:2px solid var(--navy2,#0a2350);box-shadow:0 10px 30px -12px rgba(1,20,57,.35)}
+.wphead{display:flex;justify-content:space-between;align-items:center}.wphead h2{margin:0}
+.workpanel h3{font-size:.95rem;margin:14px 0 6px}
+.workpanel .linkbtn{background:none;border:0;color:var(--muted);cursor:pointer;font-size:14px;text-decoration:underline}
+details.fold{border:1px solid #e2e8f0;border-radius:12px;padding:10px 14px;margin:12px 0;background:#f8fafc}
+details.fold summary{cursor:pointer;font-weight:700}
+details.fold[open] summary{margin-bottom:10px}
+.wpact{display:flex;gap:10px;justify-content:flex-end;align-items:center;flex-wrap:wrap;margin-top:12px}
+.wpact .err{margin-right:auto}
+#defectList .defect select{min-width:190px}
+@media(max-width:700px){.trow{grid-template-columns:90px 1fr}.trow small{grid-column:2}}
+/* jobs: one box per fault / extra job, its parts underneath */
+#jobList{display:grid;gap:10px;margin-bottom:10px}
+.job{border:1px solid #e2e8f0;border-radius:12px;padding:10px 12px;background:#fff}
+.job.on{border-color:#16a34a;background:#f6fdf8;box-shadow:inset 4px 0 0 #16a34a}
+.job.other{border-style:dashed}.job.other.on{border-style:solid}
+.jhead{display:flex;gap:12px;justify-content:space-between;align-items:flex-start;margin-bottom:6px}
+.jhead .what{font-size:14px}.jhead .what small{color:var(--muted)}
+.jhead .jstat{margin:0;width:auto;min-width:190px}
+.job .jwork{margin:0;resize:vertical;min-height:40px}
+.jparts{margin-top:8px;padding-top:6px;border-top:1px dashed #d6dde6}
+.jparts .parts{margin-bottom:4px}
+#jobList.invalid .job.other{border-color:#dc2626}
+.costbox{border:1px solid #e2e8f0;border-radius:12px;padding:10px 14px;margin:12px 0;background:#f8fafc}
+@media (max-width:760px){.jhead{flex-direction:column}.jhead .jstat{width:100%}}

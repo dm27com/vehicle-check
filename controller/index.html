@@ -6,17 +6,15 @@
 <meta name="robots" content="noindex">
 <title>Fleet Controller – LBH Vehicles</title>
 <link rel="icon" href="../icons/icon-192.png">
-<link rel="stylesheet" href="controller.css?v=20261208a">
+<link rel="stylesheet" href="controller.css?v=20261208c">
 </head>
 <body>
 <header class="top">
   <img src="../icons/dm27fleet-header.png" alt="DM27 Fleet" class="logo">
   <div class="brand"><button type="button" id="roleBtn" class="rolebtn" title="Switch login"><strong id="role">Fleet Controller</strong><span class="caret">▾</span></button><span id="who">DM27 Fleet · LBH Vehicles</span><div id="loginMenu" class="loginmenu hidden"></div></div>
   <nav id="tabs" class="hidden">
-    <button data-tab="vehicle" class="on">Vehicle summary</button>
-    <button data-tab="work">Record work</button>
-    <button data-tab="fleet">Fleet status</button>
-    <button data-tab="recent">Recent work</button>
+    <button data-tab="today" class="on">Today</button>
+    <button data-tab="vehicles">Vehicles</button>
     <button data-tab="reports">Reports</button>
   </nav>
   <span id="fresh" class="fresh"></span>
@@ -35,10 +33,39 @@
 
   <div id="loading" class="card narrow">Loading fleet…</div>
 
-  <!-- vehicle summary: starting first, then every open problem, then a link to record work -->
-  <section id="tab-vehicle" class="hidden">
-    <div class="card vpick"><label>Vehicle <select id="vsel"></select></label></div>
-    <div id="vsum"></div>
+  <!-- today: only what needs action -->
+  <section id="tab-today" class="hidden">
+    <div id="todayTiles" class="tiles"></div>
+    <div class="tgrid">
+      <div class="card tcard" id="tOff"></div>
+      <div class="card tcard" id="tFaults"></div>
+      <div class="card tcard" id="tService"></div>
+      <div class="card tcard" id="tDocs"></div>
+      <div class="card tcard" id="tMissed"></div>
+      <div class="card tcard" id="tWork"><h2>Work recorded – last 7 days</h2><div class="scroll"><table class="list" id="recentTable"></table></div></div>
+    </div>
+    <div class="card" id="tChecks"></div>
+  </section>
+
+  <!-- vehicles: the list, then one page per vehicle with everything on it -->
+  <section id="tab-vehicles" class="hidden">
+    <div id="vlist">
+      <div class="card">
+        <div class="bar"><h2>Vehicles</h2>
+          <input id="vsearch" type="search" placeholder="Search registration or make…" autocomplete="off">
+          <label class="inline">Site <select id="siteFilter"><option value="">All sites</option></select></label>
+          <label class="inline"><input type="checkbox" id="onlyActive" checked> Active only</label>
+        </div>
+        <div id="summary" class="summary"></div>
+        <div class="scroll"><table class="list" id="fleetTable"></table></div>
+        <p class="muted small">Click a vehicle to open it.</p>
+      </div>
+    </div>
+    <div id="vpage" class="hidden">
+      <div class="vbar"><button type="button" class="btn sec sm" id="backList">← All vehicles</button>
+        <label class="inline">Go to <select id="vsel"></select></label></div>
+      <div id="vsum"></div>
+    </div>
   </section>
 
   <!-- printable reports: Tab 1–4 -->
@@ -50,7 +77,7 @@
         <button type="button" data-r="2">2 · Service status</button>
         <button type="button" data-r="3">3 · Service record</button>
         <button type="button" data-r="4">4 · Driver checklists</button>
-        <button type="button" data-r="5">5 · Parts used</button>
+        <button type="button" data-r="5">5 · Jobs &amp; parts used</button>
       </div>
       <label id="ryearWrap" class="hidden">Year <select id="ryear"></select></label>
       <label id="rvehWrap" class="hidden">Vehicle <select id="rveh"></select></label>
@@ -65,91 +92,55 @@
     <div class="card rview"><div id="rmsg" class="muted">Choose a report.</div><iframe id="rframe" title="Report" class="hidden"></iframe></div>
   </section>
 
-  <!-- record work -->
-  <section id="tab-work" class="hidden">
-    <form id="workForm" autocomplete="off" novalidate>
-      <div class="card">
-        <h2>Vehicle &amp; job</h2>
-        <div class="grid g4">
-          <label class="span2">Vehicle *<select name="reg" required></select></label>
-          <label>Date *<input type="date" name="date" required></label>
-          <label>Km on odometer<input type="number" name="km" min="0" step="1" inputmode="numeric"></label>
-        </div>
-        <div id="vehInfo" class="info"></div>
-        <div class="grid g4">
-          <label>Type of work *<select name="type" required></select><small class="muted">Only Service or Service + Repair restarts the service schedule</small></label>
-          <label class="span2">Workshop / mechanic<input name="workshop" list="workshops"></label>
-          <label>Invoice no.<input name="invoiceNo"></label>
-        </div>
-        <label>Work done (one job per line) *<textarea name="work" rows="4" required placeholder="e.g. Engine service&#10;Rear brake pads replaced&#10;Tailgate latch repaired"></textarea></label>
+  <!-- the work panel: shown inside a vehicle page (Fixed / Record work) -->
+  <div id="workHolder" class="hidden">
+    <form id="workForm" autocomplete="off" novalidate class="card workpanel">
+      <div class="wphead"><h2 id="wpTitle">Record work</h2><button type="button" id="cancelWork" class="linkbtn">✕ close</button></div>
+      <select name="reg" required class="hidden"></select><div id="vehInfo" class="hidden"></div>
+      <div class="grid g4">
+        <label>Date *<input type="date" name="date" required></label>
+        <label>Km on odometer<input type="number" name="km" min="0" step="1" inputmode="numeric"></label>
+        <label>Type of work *<select name="type" required></select></label>
+        <label>Workshop / mechanic<input name="workshop" list="workshops"></label>
       </div>
-
-      <div class="card">
-        <h2>Parts &amp; materials</h2>
-        <table class="parts">
-          <thead><tr><th style="width:34%">Part</th><th style="width:20%">Part no.</th><th style="width:9%">Qty</th><th style="width:15%">Unit cost</th><th style="width:15%" class="num">Line total</th><th></th></tr></thead>
-          <tbody id="partRows"></tbody>
-        </table>
-        <button type="button" id="addPart" class="btn sec">+ Add part</button>
-        <datalist id="partNames"></datalist><datalist id="workshops"></datalist>
-      </div>
-
-      <div class="card">
-        <h2>Costs</h2>
+      <textarea name="work" class="hidden"></textarea>
+      <h3>Jobs done <small class="muted">– type what was done in each box, then its parts</small></h3>
+      <div id="jobList"></div>
+      <button type="button" id="addJob" class="btn sec sm">＋ Another job (not a listed fault)</button>
+      <div class="costbox">
         <div class="grid g4">
           <label>Parts<output id="partsTotal" class="out">0</output></label>
           <label>Labour<input type="number" name="labour" min="0" step="0.01"></label>
           <label>Other (towing, transport…)<input type="number" name="other" min="0" step="0.01"></label>
           <label>Total<output id="grandTotal" class="out big">0</output></label>
         </div>
-        <label>Invoice / quote (PDF or photo)<input type="file" name="invoice" accept="application/pdf,image/*"></label>
-      </div>
-
-      <div class="card" id="defectCard">
-        <h2>Open defects on this vehicle</h2>
-        <div id="defectList" class="muted">Choose a vehicle.</div>
-      </div>
-
-      <div class="card">
-        <h2>Still to do</h2>
-        <label>Work still needed on this vehicle (one per line). Each line stays on the "work needed" list until it is closed.
-          <textarea name="followups" rows="3" placeholder="e.g. Jack broken – needs replacing&#10;AC not cooling – quote needed"></textarea></label>
         <div class="grid g4">
-          <label class="span2">Entered by *<input name="enteredBy" required></label>
-          <label class="span2">Notes<input name="notes"></label>
+          <label>Invoice no.<input name="invoiceNo"></label>
+          <label class="span3">Invoice / quote (PDF or photo)<input type="file" name="invoice" accept="application/pdf,image/*"></label>
         </div>
       </div>
-
-      <div class="actions">
+      <details class="fold">
+        <summary>Still to do &amp; notes</summary>
+        <label>Work still needed on this vehicle (one per line) – stays on the list until closed
+          <textarea name="followups" rows="2" placeholder="e.g. AC not cooling – quote needed"></textarea></label>
+        <label>Notes<input name="notes"></label>
+      </details>
+      <div class="grid g4"><label class="span2">Entered by *<input name="enteredBy" required></label>
+        <p class="muted small span2">Only <b>Service</b> or <b>Service + Repair</b> restarts the service schedule.</p></div>
+      <div class="wpact">
         <span id="formMsg" class="err"></span>
-        <button type="button" id="clearForm" class="btn sec">Clear form</button>
+        <button type="button" id="clearForm" class="btn sec">Clear</button>
         <button id="submitBtn" class="btn">Save work record</button>
       </div>
+      <datalist id="partNames"></datalist><datalist id="workshops"></datalist>
     </form>
-  </section>
+  </div>
 
-  <!-- fleet status -->
-  <section id="tab-fleet" class="hidden">
-    <div class="card">
-      <div class="bar"><h2>Fleet status</h2>
-        <label class="inline">Site <select id="siteFilter"><option value="">All sites</option></select></label>
-        <label class="inline"><input type="checkbox" id="onlyActive" checked> Active only</label>
-      </div>
-      <div id="summary" class="summary"></div>
-      <div class="scroll"><table class="list" id="fleetTable"></table></div>
-      <p class="muted small">Click a vehicle to open its summary.</p>
-    </div>
-  </section>
-
-  <!-- recent -->
-  <section id="tab-recent" class="hidden">
-    <div class="card"><h2>Last 25 work records</h2><div class="scroll"><table class="list" id="recentTable"></table></div></div>
-  </section>
 </main>
 <div id="toast" class="toast hidden"></div>
 
 <script src="../config.js"></script>
 <script src="../data.js"></script>
-<script src="controller.js?v=20261208a"></script>
+<script src="controller.js?v=20261208c"></script>
 </body>
 </html>
