@@ -31,6 +31,14 @@ const DEFECT_HEADERS = ["Received", "Submission ID", "Date", "Vehicle", "Matríc
 function doGet(e) {
   const p = (e && e.parameter) || {};
   READ_MEMO_ = {};   // read-only request: read each tab once
+  if (p.action === "wfleet") {   // the workshop app: link key + PIN every time
+    const ss = SpreadsheetApp.getActiveSpreadsheet(), w = workshopFor_(ss, p.wkey, p.pin);
+    if (!w.ok) return json_(w);
+    const wk = readyKey_("wf", ""), wh = cacheGet_(wk);
+    if (wh) return jsonText_(wh.replace(/\}$/, ',"me":' + JSON.stringify({ name: w.name }) + "}"));
+    try { const o = workshopData_(ss), t = JSON.stringify(o); cachePut_(wk, t); o.me = { name: w.name }; return json_(o); }
+    catch (err) { return json_({ ok: false, error: String(err) }); }
+  }
   if (p.action === "fleet") {   // the controller page – reports how long the server took (ms) so speed can be checked
     const t0 = Date.now(), key = readyKey_("fl", p.ckey), hit = cacheGet_(key);
     if (hit) return jsonText_(hit.replace(/\}$/, ',"ms":' + (Date.now() - t0) + ',"ready":true}'));
@@ -103,6 +111,12 @@ function doPostMain_(e) {
     }
     const lk = LockService.getScriptLock(); lk.waitLock(30000);
     try { return json_(saveWork_(ss, body)); } catch (err) { return json_({ ok: false, error: String(err) }); } finally { lk.releaseLock(); }
+  }
+  if (/^w(work|status|op|fault)$/.test(body.kind || "")) {   // the workshop app
+    const ss = SpreadsheetApp.getActiveSpreadsheet(), w = workshopFor_(ss, body.wkey, body.pin);
+    if (!w.ok) return json_(w);
+    const lk = LockService.getScriptLock(); lk.waitLock(30000);
+    try { return json_(saveWorkshop_(ss, body, w)); } catch (err) { return json_({ ok: false, error: String(err) }); } finally { lk.releaseLock(); }
   }
   if (body.kind === "checkedit") {   // controller page: correct a driver checklist and add notes
     const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -446,7 +460,7 @@ function onEdit(e) { dataChanged_(); }   // someone typed in the Sheet
 function readyKey_(kind, secret) {
   const day = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyyMMdd");   // "days to go" etc. change at midnight
   const h = secret ? Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_1, String(secret))).slice(0, 16) : "all";
-  return kind + ":" + h + ":" + dataVer_() + ":" + day + ":r44";   // r42: bump when report layouts change, so old ready-made copies are not served
+  return kind + ":" + h + ":" + dataVer_() + ":" + day + ":r45";   // r42: bump when report layouts change, so old ready-made copies are not served
 }
 function cachePut_(key, str) {   // a cache value is limited to 100 KB, so long text is stored in pieces
   try {
@@ -549,6 +563,7 @@ function onOpen() {
     .addSeparator()
     .addItem("Send a test WhatsApp", "testWhatsApp")
     .addItem("Start the 10-minute speed-up job", "startReadyCopies")
+    .addItem("Set up the Workshops tab (workshop app logins)", "setupWorkshops")
     .addSeparator()
     .addItem("Run setup again", "setup")
     .addToUi();
@@ -2333,7 +2348,7 @@ function tab5Html_(ss, state, sites, title, year, onlyReg) {
   table_(ss, "Work Log").rows.forEach(function (w) {
     costed[String(w["Work ID"])] = 1;
     addJob(w["Matrícula"], { d: asDate_(w["Date"]), type: String(w["Type"] || ""), work: String(w["Work done"] || "").trim(), where: w["Workshop"], km: w["Km"],
-      cost: num_(w["Total cost"]), src: /^SR-/.test(String(w["Work ID"])) ? "Supervisor app" : /^W-/.test(String(w["Work ID"])) ? "Controller" : "Workshop report" });
+      cost: num_(w["Total cost"]), src: /^SR-/.test(String(w["Work ID"])) ? "Supervisor app" : /^W-/.test(String(w["Work ID"])) ? "Controller" : /^WS-/.test(String(w["Work ID"])) ? "Workshop app" : "Workshop report" });
     if (withParts[String(w["Work ID"])]) return;
     const pc = num_(w["Parts cost"]), jt = pc ? 0 : num_(w["Total cost"]);   // older jobs only have one figure for the whole job
     String(w["Parts"] || "").split("\n").map(function (x) { return x.trim(); }).filter(function (x) { return x && !/^no parts/i.test(x); }).forEach(function (line, i) {
@@ -2411,4 +2426,103 @@ function isServiceJob_(type, blankIsService) {
   const t = String(type || "").trim();
   if (!t) return !!blankIsService;
   return /service|revis/i.test(t);
+}
+
+
+// =====================================================================================
+//  WORKSHOP APP – each workshop has its own link (key) and a PIN typed every time the app opens.
+//  Nothing is remembered on the phone except the link; the PIN is checked on every request.
+// =====================================================================================
+const WORKSHOP_HEADERS = ["Name", "Key", "PIN", "Active", "Link", "Notes"];
+const WORKSHOP_PAGE_URL = "https://dm27.com/fleet/app/workshop/";
+const WS_MAX_TRIES_ = 5, WS_LOCK_SECS_ = 900;
+
+/** Creates the Workshops tab (menu: DM27 Fleet ▸ Set up the Workshops tab). Adds the workshops already named in the Work Log. */
+function setupWorkshops() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  if (ss.getSheetByName("Workshops")) return "Workshops tab already there";
+  const sh = newSheet_(ss, "Workshops", WORKSHOP_HEADERS, "#b7791f");
+  sh.getRange(2, 3, 300, 1).setNumberFormat("@");   // PINs keep their leading zeros
+  sh.getRange(2, 4, 300, 1).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(["Yes", "No"], true).build());
+  const seen = {}, names = [];
+  table_(ss, "Work Log").rows.forEach(function (w) {
+    const n = String(w["Workshop"] || "").trim(), k = n.toLowerCase().replace(/[^a-z0-9]/g, "");
+    if (n && !seen[k]) { seen[k] = 1; names.push(n); }
+  });
+  const rows = (names.length ? names : ["Workshop 1"]).slice(0, 20).map(function (n) {
+    const key = newKey_(), pin = String(1000 + Math.floor(Math.random() * 9000));
+    return [n, key, pin, "Yes", WORKSHOP_PAGE_URL + "?k=" + key, ""];
+  });
+  sh.getRange(2, 1, rows.length, WORKSHOP_HEADERS.length).setValues(rows);
+  [220, 120, 80, 70, 420, 300].forEach(function (w, i) { sh.setColumnWidth(i + 1, w); });
+  sh.getRange(1, 2).setNote("Part of the workshop's personal link. Change it to lock that workshop out.");
+  sh.getRange(1, 3).setNote("4–6 digits, typed every time the app opens. 5 wrong tries locks that link for 15 minutes.");
+  sh.getRange(1, 5).setNote("Send this link to the workshop (WhatsApp). Tell them the PIN separately, e.g. by phone.");
+  return "Workshops tab created with " + rows.length + " workshops";
+}
+
+function workshopFor_(ss, key, pin) {
+  key = String(key || "").trim(); pin = String(pin || "").trim();
+  if (!key) return { ok: false, error: "no workshop link" };
+  const cache = CacheService.getScriptCache(), ck = "wsfail:" + key, fails = Number(cache.get(ck)) || 0;
+  if (fails >= WS_MAX_TRIES_) return { ok: false, error: "locked", locked: true };
+  const sh = ss.getSheetByName("Workshops");
+  const hit = sh ? table_(ss, "Workshops").rows.filter(function (r) { return String(r["Key"]).trim() === key; })[0] : null;
+  if (!hit || String(hit["Active"]).trim().toLowerCase() === "no") return { ok: false, error: "This workshop link is not active", badLink: true };
+  if (!pin || String(hit["PIN"]).trim() !== pin) {
+    cache.put(ck, String(fails + 1), WS_LOCK_SECS_);
+    return { ok: false, error: "wrong PIN", badPin: true, triesLeft: Math.max(0, WS_MAX_TRIES_ - fails - 1) };
+  }
+  if (fails) cache.remove(ck);
+  return { ok: true, name: String(hit["Name"]).trim() };
+}
+
+/** What the workshop app shows: every active vehicle with its open faults (no costs, no reports). */
+function workshopData_(ss) {
+  const cd = controllerData_(ss, { name: "", all: true, groups: [], sites: [] });
+  const byReg = {};
+  cd.defects.forEach(function (d) { (byReg[d.reg] = byReg[d.reg] || []).push({ r: d.r, sid: d.sid, item: d.item, problem: d.problem, status: d.status,
+    date: d.date, by: d.by, photo: d.photo, times: d.times, last: d.last, latest: d.latest }); });
+  const vehicles = cd.fleet.filter(function (v) { return v.active !== false; }).map(function (v) {
+    return { reg: v.reg, make: v.make, site: v.site, km: v.latestKm || "", op: v.operational !== false, opWhy: v.opWhy || "", faults: byReg[v.reg] || [] };
+  });
+  const parts = {};
+  Object.keys(cd.parts || {}).forEach(function (k) { parts[k] = { partNo: (cd.parts[k] || {}).partNo || "" }; });   // part names / numbers only – no prices
+  return { ok: true, vehicles: vehicles, types: cd.types, workshops: cd.workshops, parts: parts, currency: cd.currency, builtAt: new Date().toISOString() };
+}
+
+function saveWorkshop_(ss, body, w) {
+  const who = w.name + " (workshop)", now = new Date();
+  const v = fleetState_(ss).byReg[normReg_(body.reg || (body.row || {})["Matrícula"])];
+  if (!v) return { ok: false, error: "unknown vehicle" };
+  if (body.kind === "wwork") {
+    if (!/^WS-/.test(String(body.id || "")) || !body.row) return { ok: false, error: "bad payload" };
+    body.row["Matrícula"] = v.reg; body.row["Entered by"] = who; body.row["Source"] = "Workshop app";
+    body.row["Workshop"] = String(body.row["Workshop"] || "").trim() || w.name;
+    body.followups = (body.followups || []).filter(String);
+    (body.close || []).forEach(function (c) { if (c.status !== "In progress") c.status = "Closed"; });
+    return saveWork_(ss, body);
+  }
+  if (body.kind === "wstatus") {   // started / waiting for parts – no work record
+    const ds = ss.getSheetByName("Defects"); let n = 0;
+    (body.close || []).forEach(function (c) {
+      const cur = readRow_(ds, Number(c.r));
+      if (String(cur["Submission ID"]) !== String(c.sid) || String(cur["Item"]) !== String(c.item)) return;
+      writeRow_(ds, Number(c.r), { "Status": "In progress", "Action taken": (c.action || "Started") + " – " + w.name + " " + Utilities.formatDate(now, ss.getSpreadsheetTimeZone(), "dd/MM"), "Closed on": "" });
+      n++;
+    });
+    return { ok: true, updated: n };
+  }
+  if (body.kind === "wop") return saveOpStatus_(ss, { reg: v.reg, set: "operational", note: body.note || "", by: who }, { all: true, name: who });
+  if (body.kind === "wfault") {
+    if (!body.item || !body.problem) return { ok: false, error: "bad payload" };
+    const ds = getSheet_(ss, "Defects"), fid = "WF-" + String(body.id || newKey_()).replace(/^WF-/, "");
+    if (findRow_(ds, fid)) return { ok: true, duplicate: true };   // sent twice (bad signal) – keep one
+    appendRow_(ds, { "Received": now, "Submission ID": fid, "Date": now, "Vehicle": v.make, "Matrícula": v.reg,
+      "Km": num_(body.km) || "", "Item": String(body.item).slice(0, 120), "Problem": String(body.problem).slice(0, 1000), "Photo": "",
+      "Reported by": who, "Status": "Open", "Action taken": "", "Closed on": "" });
+    writeFleet_(ss, fleetState_(ss), true);
+    return { ok: true };
+  }
+  return { ok: false, error: "bad kind" };
 }
