@@ -518,7 +518,8 @@ function warmReadyCopies() {
   const todo = keys.filter(function (k) { return !cacheGet_(readyKey_("fl", k)); });
   const rtodo = keys.filter(function (k) { return !CacheService.getScriptCache().get("rpdone:" + readyKey_("rp", k)); });
   const vkey = readyKey_("vh", ""), needV = !cacheGet_(vkey);
-  if (!todo.length && !rtodo.length && !needV) return "all ready";
+  const wfk = readyKey_("wf", ""), needW = !!SpreadsheetApp.getActiveSpreadsheet().getSheetByName("Workshops") && !cacheGet_(wfk);
+  if (!todo.length && !rtodo.length && !needV && !needW) return "all ready";
   READ_MEMO_ = {};   // read each tab once for all the copies
   const ss = SpreadsheetApp.getActiveSpreadsheet(), keep = keys.slice();
   todo.forEach(function (k) {
@@ -535,6 +536,7 @@ function warmReadyCopies() {
   });
   if (keep.length !== keys.length) props.setProperty("READY_KEYS", JSON.stringify(keep));
   if (needV) doGet({ parameter: { action: "vehicles", key: APP_KEY } });
+  if (needW) { try { cachePut_(wfk, JSON.stringify(workshopData_(ss))); } catch (e) { console.warn(e); } }   // workshop app list
   READ_MEMO_ = null;
   return "rebuilt " + todo.length + " + " + reps + " reports" + (needV ? " + vehicles" : "");
 }
@@ -2442,7 +2444,7 @@ function setupWorkshops() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   if (ss.getSheetByName("Workshops")) return "Workshops tab already there";
   const sh = newSheet_(ss, "Workshops", WORKSHOP_HEADERS, "#b7791f");
-  sh.getRange(2, 3, 300, 1).setNumberFormat("@");   // PINs keep their leading zeros
+  sh.getRange(2, 2, 300, 2).setNumberFormat("@");   // keys and PINs are text – keep leading zeros
   sh.getRange(2, 4, 300, 1).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(["Yes", "No"], true).build());
   const seen = {}, names = [];
   table_(ss, "Work Log").rows.forEach(function (w) {
