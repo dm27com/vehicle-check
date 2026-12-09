@@ -1219,7 +1219,7 @@ function dailySummaryData_(ss) {
   try { needCost = accountsData_(ss).jobs.filter(function (j) { return j.needsCost; }); } catch (e) {}
   return {
     day: Utilities.formatDate(now, tz, "d MMM yyyy"), checks: checks, work: work,
-    newProblems: checks.reduce(function (n, c) { return n + (c.closed ? 0 : (Number(c.problems) || 0)); }, 0),
+    newProblems: checks.reduce(function (n, c) { return n + (c.closed ? 0 : c.faults && c.faults.length ? c.open : (Number(c.problems) || 0)); }, 0),
     notOp: fleet.filter(function (v) { return v.operational === false; }),
     overdue: fleet.filter(function (v) { return /OVERDUE/i.test(v.label || v.status || ""); }),
     dueSoon: fleet.filter(function (v) { return /due soon/i.test(v.label || v.status || ""); }),
@@ -1258,7 +1258,17 @@ function dailySummaryHtml_(ss, d, set) {
     tile(d.needCost.length, "jobs to cost", false) + "</tr></table>";
 
   h += sec("Checks received", d.checks.length, table(["Received", "Vehicle", "Check", "By", "Result"], d.checks.map(function (c) {
-    const res = c.closed ? '<span style="color:' + C.muted + '">' + (c.problems || 0) + " problems · faults closed</span>"
+    const fl = function (f) {
+      const fixed = /^closed$/i.test(f.status), prog = /progress/i.test(f.status);
+      return '<div style="font-size:13px;color:' + (fixed ? C.ok : prog ? C.warn : C.bad) + '">' + (fixed ? "✓ " : prog ? "◐ " : "✗ ") + "<b>" + e(f.item) + "</b>: " + e(f.problem) +
+        (fixed ? ' <span style="color:' + C.muted + '">– fixed ' + e(f.on) + (f.action ? ": " + e(f.action) : "") + "</span>"
+          : prog ? ' <span style="color:' + C.muted + '">– in progress' + (f.action ? ": " + e(f.action) : "") + "</span>" : "") + "</div>";
+    };
+    const res = c.faults && c.faults.length
+      ? (c.open ? '<b style="color:' + C.bad + '">' + c.open + " still open</b>" : '<b style="color:' + C.ok + '">✓ all ' + c.faults.length + " fixed</b>") +
+        (c.open && c.open < c.faults.length ? ' <span style="color:' + C.muted + '">· ' + (c.faults.length - c.open) + " fixed</span>" : "") +
+        (c.starts === "No" && c.open ? ' <b style="color:' + C.bad + '">· WON\'T START</b>' : "") + c.faults.map(fl).join("")
+      : c.closed ? '<span style="color:' + C.muted + '">' + (c.problems || 0) + " problems · faults closed</span>"
       : c.problems ? '<b style="color:' + C.bad + '">' + c.problems + " problem" + (c.problems > 1 ? "s" : "") + "</b>" + (c.starts === "No" ? ' <b style="color:' + C.bad + '">· WON\'T START</b>' : "") +
         '<div style="color:' + C.bad + ';font-size:13px">' + e(String(c.details || "")).replace(/\n/g, "<br>") + "</div>"
       : '<span style="color:' + C.ok + ';font-weight:700">✓ All OK</span>';
@@ -1358,6 +1368,14 @@ function controllerData_(ss, login) {
   // the newest driver checks, latest received first, for the front of the vehicle page
   const tz = ss.getSpreadsheetTimeZone(), siteOf = {};
   state.list.forEach(function (v) { siteOf[normReg_(v.reg)] = v; });
+  // each check's faults with their CURRENT status (closed from the work form, the vehicle page or the Sheet)
+  const faultsOf = {};
+  table_(ss, "Defects").rows.forEach(function (d) {
+    const st = String(d["Status"] || "Open"), on = d["Closed on"] instanceof Date ? d["Closed on"] : asDate_(d["Closed on"]);
+    const f = { item: String(d["Item"] || ""), problem: String(d["Problem"] || ""), status: st, action: String(d["Action taken"] || ""),
+      on: on ? Utilities.formatDate(on, tz, "dd MMM HH:mm") : "", t: on ? on.getTime() : 0 };
+    [String(d["Submission ID"])].concat(alsoIds_(d["Also reported in"])).forEach(function (id) { (faultsOf[id] = faultsOf[id] || []).push(f); });
+  });
   const checks = table_(ss, "Checklists").rows.filter(function (c) { return login.all || seen[normReg_(c["Matrícula"])]; }).map(function (c) {
     const rec = c["Received"] instanceof Date ? c["Received"] : asDate_(c["Date"]), v = siteOf[normReg_(c["Matrícula"])];
     return { t: rec ? rec.getTime() : 0, received: rec ? Utilities.formatDate(rec, tz, "dd MMM yyyy HH:mm") : "", date: fmtDate_(asDate_(c["Date"])),
@@ -1365,8 +1383,14 @@ function controllerData_(ss, login) {
       by: [c["Inspector"], c["Second person (lights)"]].filter(String).join(" / "), type: typeTxt_(c, "Check type"), result: c["Result"],
       problems: num_(c["Problems"]) || 0, details: String(c["Problem details"] || ""), starts: c["Vehicle starts"] || "", running: c["Running well"] || "",
       warnings: String(c["Warnings"] || ""), edits: num_(c["Edits"]) || 0, notes: String(c["Controller notes"] || ""), id: String(c["Submission ID"]),
-      closed: String(c["Faults closed"] || "") };
+      closed: String(c["Faults closed"] || ""), faults: faultsOf[String(c["Submission ID"])] || [] };
   }).sort(function (a, b) { return b.t - a.t; }).slice(0, 40);
+  checks.forEach(function (c) {   // every fault from this check fixed → treat the check as closed, even if nobody typed "Faults closed"
+    const fs = c.faults, last = fs.reduce(function (m, f) { return f.t > m.t ? f : m; }, { t: 0 });
+    if (!c.closed && fs.length && fs.every(function (f) { return /^closed$/i.test(f.status); })) c.closed = "All fixed – last " + last.on;
+    c.open = fs.filter(function (f) { return !/^closed$/i.test(f.status); }).length;
+    fs.forEach(function (f) { delete f.t; });
+  });
   return { ok: true, fleet: fleet, defects: defects, workshops: Object.keys(workshops).sort(), parts: parts, recent: recent, work: work,
     checks: checks, types: WORK_TYPES, currency: state.set["Currency"],
     me: { name: login.name, all: login.all, groups: login.groups,
