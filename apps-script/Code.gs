@@ -602,7 +602,7 @@ function emailExcelCopy() {
     const col = DEFECT_HEADERS.indexOf("Status") + 1;
     open = defects.getRange(2, col, defects.getLastRow() - 1, 1).getValues().filter(function (r) { return r[0] !== "Closed"; }).length;
   }
-  MailApp.sendEmail({ to: to, subject: "Vehicle checks – Excel copy (" + open + " open defects)",
+  sendMail_({ to: to, subject: "Vehicle checks – Excel copy (" + open + " open defects)",
     body: "Attached is the latest copy of the vehicle check database.\n\nLive sheet: " + ss.getUrl(), attachments: [blob] });
   try { SpreadsheetApp.getActive().toast("Excel copy emailed to " + to); } catch (e) {}
 }
@@ -644,7 +644,9 @@ const DEFAULT_SETTINGS = [
   ["Due soon (days)", 30, "…or within this many days of its date limit."],
   ["Expiry warning (days)", 30, "Documents expiring within this many days are listed."],
   ["Currency", "MZN", "Shown on costs."],
-  ["Daily summary to", "rod@lbhmozambique.com, 27@dm27.com", "Gets the daily summary email every morning at 06:00 (Maputo time). Several addresses allowed, separated by commas. Not affected by Email test mode."]
+  ["Daily summary to", "rod@lbhmozambique.com, 27@dm27.com", "Gets the daily summary email every morning at 06:00 (Maputo time). Several addresses allowed, separated by commas. Not affected by Email test mode."],
+  ["Copy of every email to", "", "A hidden copy (BCC) of every email the system sends goes here – e.g. fleet@yourcompany.com, so it shows in that mailbox. Blank = off."],
+  ["Replies go to", "", "When someone replies to a system email, the reply goes to this address. Blank = the Google account that sends them."]
 ];
 const FLEET_SEED = [
   ["ACI 668 MC", "Mazda BT50", "Maputo", "Yes", 7500, 6, 168216, 175716, ""],
@@ -1170,7 +1172,7 @@ function sendWeeklyReports() {
     }
     const to = test ? testTo : String(s["Email"]);
     const subj = test ? "[TEST – for " + s["Name"] + " <" + s["Email"] + ">] " + subject : subject;
-    MailApp.sendEmail(to, subj, "This email needs HTML to display. Open the live sheet: " + ss.getUrl(), opts);
+    sendMail_(to, subj, "This email needs HTML to display. Open the live sheet: " + ss.getUrl(), opts);
     sent.push((test ? "TEST " : "") + s["Name"] + " → " + to);
   });
   try { sendGroupReports().forEach(function (x) { sent.push("Group PDF: " + x); }); } catch (err) { sent.push("Group PDFs failed: " + err); }
@@ -1264,7 +1266,7 @@ function sendDailySummary_(previewTo, ignoreDays) {
   Object.keys(rc.versions).forEach(function (k) {
     const v = rc.versions[k], dk = v.login ? v.login.name : "ALL";
     const d = cache[dk] = cache[dk] || dailySummaryData_(ss, v.login);
-    MailApp.sendEmail({ to: previewTo || v.to.join(","), subject: (previewTo ? "[Preview for " + v.to.join(", ") + "] " : "") + dailySubject_(d, v.login, v.lang),
+    sendMail_({ to: previewTo || v.to.join(","), subject: (previewTo ? "[Preview for " + v.to.join(", ") + "] " : "") + dailySubject_(d, v.login, v.lang),
       name: "DM27 Fleet", htmlBody: dailySummaryHtml_(ss, d, set, v.lang),
       body: (v.lang === "pt" ? "Este email precisa de HTML. Abra a página do controlador: " : "This email needs HTML to display. Open the controller page: ") + CONTROLLER_PAGE_URL });
     out.push((previewTo ? "PREVIEW " : "SENT ") + (v.login ? v.login.name : "whole fleet") + " · " + (v.lang === "pt" ? "Português" : "English") + " (" + d.fleetSize + " vehicles) → " + v.to.join(", "));
@@ -1313,7 +1315,7 @@ function sendDailyGroupTo_(groupName, to, cc, lang) {
   const g = groups_(ss).filter(function (x) { return x.name === groupName; })[0];
   if (!g) throw new Error("No group " + groupName);
   const login = { name: g.name, all: false, groups: [g.name], sites: g.sites }, d = dailySummaryData_(ss, login);
-  MailApp.sendEmail({ to: to, cc: cc || "", subject: dailySubject_(d, login, lang || "en"), name: "DM27 Fleet", htmlBody: dailySummaryHtml_(ss, d, set, lang || "en"),
+  sendMail_({ to: to, cc: cc || "", subject: dailySubject_(d, login, lang || "en"), name: "DM27 Fleet", htmlBody: dailySummaryHtml_(ss, d, set, lang || "en"),
     body: "This email needs HTML to display. Open the controller page: " + CONTROLLER_PAGE_URL });
   console.log("SENT " + g.name + " (" + d.fleetSize + " vehicles) → " + to + (cc ? " cc " + cc : ""));
 }
@@ -1937,7 +1939,7 @@ function notifyController_(ss, body, row, isEdit, folder, byRef) {
     '<table style="border-collapse:collapse;margin-top:12px">' + h +
     '<p style="margin-top:18px">' + links.join(" · ") + "</p>" +
     '<p style="color:#5d6b7a;font-size:12px;margin-top:20px">Automatic email from DM27 Fleet. To change who gets these, edit "' + CONTROLLER_EMAIL_SETTING + '" on the Settings tab.</p></div>';
-  MailApp.sendEmail(to, subj, "This email needs HTML to display. Open the sheet: " + ss.getUrl(), { htmlBody: html, name: "DM27 Fleet" });
+  sendMail_(to, subj, "This email needs HTML to display. Open the sheet: " + ss.getUrl(), { htmlBody: html, name: "DM27 Fleet" });
 }
 
 // =====================================================================================
@@ -2446,7 +2448,7 @@ function sendGroupReports() {
       "</b> service overdue by km</li><li><b>" + docs + "</b> expired documents or missing windscreen discs</li></ul>" +
       '<p style="color:#5d6b7a;font-size:12px">Automatic email from DM27 Fleet. To change who receives it, edit the Groups tab of the Vehicle Checks sheet.</p></div>';
     const to = test ? testTo : g.to.join(",");
-    MailApp.sendEmail(to, test ? "[TEST – for " + g.to.join(", ") + "] " + subject : subject, "Weekly fleet sheets attached.",
+    sendMail_(to, test ? "[TEST – for " + g.to.join(", ") + "] " + subject : subject, "Weekly fleet sheets attached.",
       { htmlBody: html, attachments: [pdfOf_(doc.html, name)], name: "DM27 Fleet" });
     sent.push((test ? "TEST " : "") + g.name + " → " + to);
   });
@@ -2681,3 +2683,21 @@ function trTo_(text, target, e, muted, labelOnly) {
   return e(tr) + ' <span style="color:' + (muted || "#64748b") + ';font-size:11px;font-style:italic">(' + e(text) + ")</span>";
 }
 function enPt_(text, e, muted) { return trTo_(text, "en", e, muted); }
+
+
+/** Every system email goes through here: adds the "Copy of every email to" BCC and the "Replies go to" address from Settings.
+ *  Accepts both MailApp forms: sendMail_({to, subject, …}) and sendMail_(to, subject, body, options). */
+function sendMail_(a, subject, body, opts) {
+  let o;
+  if (typeof a === "object" && a !== null) o = Object.assign({}, a);
+  else o = Object.assign({ to: a, subject: subject, body: body }, opts || {});
+  try {
+    const set = settings_(SpreadsheetApp.getActiveSpreadsheet());
+    const copy = String(set["Copy of every email to"] || "").trim(), reply = String(set["Replies go to"] || "").trim();
+    const have = (String(o.to || "") + "," + String(o.cc || "") + "," + String(o.bcc || "")).toLowerCase();
+    if (/@/.test(copy) && have.indexOf(copy.toLowerCase()) < 0) o.bcc = o.bcc ? o.bcc + "," + copy : copy;
+    if (/@/.test(reply) && !o.replyTo) o.replyTo = reply;
+  } catch (e) { console.warn("mail settings: " + e); }
+  if (!o.name) o.name = "DM27 Fleet";
+  return MailApp.sendEmail(o);
+}
