@@ -569,6 +569,7 @@ function onOpen() {
     .addItem("Set up daily email days & language (Supervisors tab)", "setupDailyGrid")
     .addItem("Preview today's daily emails (sent to you)", "dailySummaryPreview")
     .addItem("Send a test email", "sendTestEmail")
+    .addItem("Preview the Today-screen email (sent to you)", "todayEmailPreview")
     .addSeparator()
     .addItem("Run setup again", "setup")
     .addToUi();
@@ -634,7 +635,7 @@ const WORK_HEADERS = ["Received", "Work ID", "Date", "Matrícula", "Vehicle", "S
   "Work done", "Parts", "Parts cost", "Labour cost", "Other cost", "Total cost", "Invoice no.", "Invoice",
   "Follow-up needed", "Defects closed", "Entered by", "Source", "Notes"];
 const PARTS_HEADERS = ["Work ID", "Date", "Matrícula", "Site", "Part", "Part no.", "Qty", "Unit cost", "Line cost", "Workshop"];
-const SUPERVISOR_HEADERS = ["Site", "Name", "Email", "Receives", "Active", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun", "Language"];
+const SUPERVISOR_HEADERS = ["Site", "Name", "Email", "Receives", "Active", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun", "Language", "Report"];
 const WORK_TYPES = ["Service", "Repair", "Service + Repair", "Tyres", "Inspection", "Bodywork", "Other"];
 const INVOICE_FOLDER_NAME = "Vehicle Invoices";
 const DEFAULT_SETTINGS = [
@@ -1223,9 +1224,10 @@ const LANG_COL_ = "Language", LANG_EN_ = "English", LANG_PT_ = "Português";
 
 function dailyRecipients_(ss, dayKey, ignoreDays) {
   const set = settings_(ss), gs = groups_(ss), versions = {}, notes = [], onTab = {};
-  const add = function (key, login, lang, email, name) {
-    const k = key + "|" + lang;
-    (versions[k] = versions[k] || { login: login, lang: lang, to: [], names: [] }).to.push(email);
+  const add = function (key, login, lang, email, name, fmt) {
+    fmt = fmt || "daily";
+    const k = key + "|" + lang + "|" + fmt;
+    (versions[k] = versions[k] || { login: login, lang: lang, fmt: fmt, to: [], names: [] }).to.push(email);
     versions[k].names.push(name);
   };
   const sh = ss.getSheetByName("Supervisors"), hasDays = sh && headers_(sh).indexOf("Mon") >= 0;
@@ -1237,12 +1239,12 @@ function dailyRecipients_(ss, dayKey, ignoreDays) {
     const ticked = r[dayKey] === true || /^(yes|true|x|✓)$/i.test(String(r[dayKey] || "").trim());
     if (!ignoreDays && !ticked) return;
     if (!/^[^@\s,]+@[^@\s,]+\.[a-z]{2,}$/i.test(email)) { notes.push("SKIPPED – bad address: " + name + " <" + email + ">"); return; }
-    const lang = /^p/i.test(String(r[LANG_COL_] || "")) ? "pt" : "en";
-    if (/^all/i.test(String(r["Receives"] || ""))) return add("ALL", null, lang, email, name);
+    const lang = /^p/i.test(String(r[LANG_COL_] || "")) ? "pt" : "en", fmt = /^today/i.test(String(r[REPORT_COL_] || "")) ? "today" : "daily";
+    if (/^all/i.test(String(r["Receives"] || ""))) return add("ALL", null, lang, email, name, fmt);
     const site = String(r["Site"] || "").trim().toLowerCase();
     const g = gs.filter(function (x) { return x.sites.indexOf(site) >= 0; })[0];
     const login = g ? { name: g.name, all: false, groups: [g.name], sites: g.sites } : { name: String(r["Site"]).trim(), all: false, groups: [], sites: [site] };
-    add(login.name, login, lang, email, name);
+    add(login.name, login, lang, email, name, fmt);
   });
   String(set["Daily summary to"] || "").split(/[,;\s]+/).filter(function (x) { return /@/.test(x); }).forEach(function (x) {
     if (!onTab[x.toLowerCase()]) add("ALL", null, "en", x, x);
@@ -1266,12 +1268,14 @@ function sendDailySummary_(previewTo, ignoreDays) {
   const set = settings_(ss), dayKey = Utilities.formatDate(new Date(), ss.getSpreadsheetTimeZone(), "EEE");
   const rc = dailyRecipients_(ss, dayKey, ignoreDays), out = rc.notes.slice(), cache = {};
   Object.keys(rc.versions).forEach(function (k) {
-    const v = rc.versions[k], dk = v.login ? v.login.name : "ALL";
-    const d = cache[dk] = cache[dk] || dailySummaryData_(ss, v.login);
-    sendMail_({ to: previewTo || v.to.join(","), subject: (previewTo ? "[Preview for " + v.to.join(", ") + "] " : "") + dailySubject_(d, v.login, v.lang),
-      name: "DM27 Fleet", htmlBody: dailySummaryHtml_(ss, d, set, v.lang),
+    const v = rc.versions[k], dk = (v.login ? v.login.name : "ALL") + "|" + v.fmt;
+    const d = cache[dk] = cache[dk] || (v.fmt === "today" ? todayEmailData_(ss, v.login) : dailySummaryData_(ss, v.login));
+    const subj = v.fmt === "today" ? todayEmailSubject_(d, v.lang) : dailySubject_(d, v.login, v.lang);
+    if (v.fmt === "today") d.fleetSize = d.cd.fleet.filter(function (x) { return x.active !== false; }).length;
+    sendMail_({ to: previewTo || v.to.join(","), subject: (previewTo ? "[Preview for " + v.to.join(", ") + "] " : "") + subj,
+      name: "DM27 Fleet", htmlBody: v.fmt === "today" ? todayEmailHtml_(ss, d, set, v.lang) : dailySummaryHtml_(ss, d, set, v.lang),
       body: (v.lang === "pt" ? "Este email precisa de HTML. Abra a página do controlador: " : "This email needs HTML to display. Open the controller page: ") + CONTROLLER_PAGE_URL });
-    out.push((previewTo ? "PREVIEW " : "SENT ") + (v.login ? v.login.name : "whole fleet") + " · " + (v.lang === "pt" ? "Português" : "English") + " (" + d.fleetSize + " vehicles) → " + v.to.join(", "));
+    out.push((previewTo ? "PREVIEW " : "SENT ") + (v.fmt === "today" ? "TODAY SCREEN " : "") + (v.login ? v.login.name : "whole fleet") + " · " + (v.lang === "pt" ? "Português" : "English") + " (" + d.fleetSize + " vehicles) → " + v.to.join(", "));
   });
   if (!Object.keys(rc.versions).length) out.push("Nobody is ticked for " + dayKey + ".");
   console.log(dayKey + "\n" + out.join("\n"));
@@ -2722,3 +2726,148 @@ function sendMail_(a, subject, body, opts) {
   }
   return MailApp.sendEmail(o);
 }
+
+// ---------------------------------------------------------------- "Today screen" email – the controller's Today page as an email
+/** Same sections and order as dm27.com/fleet/app/controller/#today: tiles, off the road, vehicles with faults, service due,
+ *  documents, no check for 7+ days, work recorded in the last 7 days, latest driver checks. login = null → whole fleet. */
+function todayEmailData_(ss, login) {
+  const cd = controllerData_(ss, login || null), tz = ss.getSpreadsheetTimeZone();
+  return { cd: cd, day: Utilities.formatDate(new Date(), tz, "d MMM yyyy"), scope: login && !login.all ? login.name : "" };
+}
+function todayEmailSubject_(t, lang) {
+  const s = todayStats_(t.cd), pt = lang === "pt";
+  return pt
+    ? "DM27 Fleet – Hoje" + (t.scope ? " – " + t.scope : "") + " – " + ptMonths_(t.day) + ": " + s.off.length + " fora de serviço, " + s.fregs.length + " viaturas com avarias, " + s.overdue + " revisões atrasadas"
+    : "DM27 Fleet – Today" + (t.scope ? " – " + t.scope : "") + " – " + t.day + ": " + s.off.length + " off the road, " + s.fregs.length + " vehicle" + (s.fregs.length === 1 ? "" : "s") + " with faults, " + s.overdue + " service" + (s.overdue === 1 ? "" : "s") + " overdue";
+}
+function todayStats_(cd) {
+  const START = "Vehicle starts & runs";
+  const act = cd.fleet.filter(function (v) { return v.active !== false; }), byReg = {};
+  act.forEach(function (v) { byReg[v.reg] = v; });
+  const off = act.filter(function (v) { return v.operational === false; });
+  const faults = {};
+  cd.defects.forEach(function (d) { if (byReg[d.reg]) (faults[d.reg] = faults[d.reg] || []).push(d); });
+  const ws = function (r) { return faults[r].some(function (d) { return d.item === START; }) ? 1 : 0; };
+  const fregs = Object.keys(faults).sort(function (a, b) { return ws(b) - ws(a) || faults[b].length - faults[a].length; });
+  const svc = act.filter(function (v) { return /^(OVERDUE|Due)/.test(v.status || ""); }).sort(function (a, b) {
+    return ((a.status === "OVERDUE" ? 0 : 1) - (b.status === "OVERDUE" ? 0 : 1)) || ((a.kmTo == null ? 1e9 : a.kmTo) - (b.kmTo == null ? 1e9 : b.kmTo)); });
+  const docs = [];
+  act.forEach(function (v) { (v.expiries || []).forEach(function (e) { if (e.days !== "" && e.days !== null && e.days !== undefined && e.days <= 30) docs.push({ v: v, e: e }); }); });
+  docs.sort(function (a, b) { return a.e.days - b.e.days; });
+  const missed = act.filter(function (v) { return !v.check || v.check.days === undefined || v.check.days > 7; })
+    .sort(function (a, b) { return (b.check && b.check.days !== undefined ? b.check.days : 1e9) - (a.check && a.check.days !== undefined ? a.check.days : 1e9); });
+  const since = Date.now() - 7 * 864e5;
+  const work = (cd.work || []).filter(function (w) { return (w.rec || w.t) >= since; }).sort(function (a, b) { return (b.rec || b.t) - (a.rec || a.t); });
+  return { START: START, act: act, off: off, faults: faults, fregs: fregs, ws: ws, svc: svc, docs: docs, missed: missed, work: work,
+    nFaults: cd.defects.filter(function (d) { return byReg[d.reg]; }).length, overdue: svc.filter(function (v) { return v.status === "OVERDUE"; }).length,
+    checks: (cd.checks || []).slice(0, 12) };
+}
+function todayEmailHtml_(ss, t, set, lang) {
+  const pt = lang === "pt", L = function (en, p) { return pt ? p : en; }, e = esc_, s = todayStats_(t.cd), cur = e(set["Currency"] || "MZN");
+  const C = { navy: "#011439", gold: "#b7791f", ink: "#0f172a", muted: "#64748b", line: "#e2e8f0", bad: "#dc2626", badbg: "#fdecec", warn: "#b45309", warnbg: "#fff4e0", ok: "#16a34a", okbg: "#e8f7ee" };
+  const D = function (x) { return e(pt ? ptMonths_(x) : x); };
+  const T = function (x) { return trTo_(x, pt ? "pt" : "en", e, C.muted); };
+  const TL = function (x) { return trTo_(x, pt ? "pt" : "en", e, C.muted, true); };
+  const link = function (reg) { return '<a href="' + CONTROLLER_PAGE_URL + "#vehicle/" + encodeURIComponent(normReg_(reg)) + '" style="color:' + C.navy + ';font-weight:800;text-decoration:none">' + e(reg) + "</a>"; };
+  const tile = function (n, label, kind) {
+    const bg = kind === "bad" && n ? C.badbg : kind === "warn" && n ? C.warnbg : "#f8fafc", col = kind === "bad" && n ? C.bad : kind === "warn" && n ? C.warn : C.navy;
+    return '<td style="padding:4px;width:25%"><div style="background:' + bg + ";border:1px solid " + C.line + ';border-radius:12px;padding:10px 6px;text-align:center">' +
+      '<div style="font-size:24px;font-weight:800;color:' + col + '">' + n + '</div><div style="font-size:11px;color:' + C.muted + '">' + label + "</div></div></td>";
+  };
+  const box = function (title, n, rows, empty) {
+    return '<div style="border:1px solid ' + C.line + ';border-radius:14px;padding:12px 14px;margin-top:14px">' +
+      '<div style="font-size:15px;font-weight:800;color:' + C.navy + ';margin-bottom:6px">' + title + (n ? ' <span style="background:' + C.navy + ';color:#fff;border-radius:999px;padding:1px 8px;font-size:12px;margin-left:4px">' + n + "</span>" : "") + "</div>" +
+      (n ? '<table cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;font-size:14px">' + rows + "</table>" : '<p style="color:' + C.muted + ';margin:0;font-size:14px">' + empty + "</p>") + "</div>";
+  };
+  const row = function (reg, main, side, kind) {
+    return '<tr><td style="padding:7px 6px;border-top:1px solid #eef2f7;vertical-align:top;width:110px;white-space:nowrap;' + (kind === "bad" ? "border-left:4px solid " + C.bad + ";" : "") + '">' + link(reg) + "</td>" +
+      '<td style="padding:7px 6px;border-top:1px solid #eef2f7;vertical-align:top' + (kind === "bad" ? ";color:" + C.bad : "") + '">' + main + "</td>" +
+      '<td style="padding:7px 6px;border-top:1px solid #eef2f7;vertical-align:top;text-align:right;color:' + C.muted + ';font-size:12px;white-space:nowrap">' + (side || "") + "</td></tr>";
+  };
+  let h = '<div style="font-family:Inter,Segoe UI,Roboto,Arial,sans-serif;color:' + C.ink + ';max-width:760px;margin:0 auto">' +
+    '<div style="background:' + C.navy + ';border-radius:16px;padding:18px 22px;color:#fff;border-bottom:4px solid ' + C.gold + '">' +
+    '<img src="https://dm27.com/fleet/app/icons/dm27fleet-header.png" alt="DM27 Fleet" height="40" style="height:40px;border-radius:6px;vertical-align:middle">' +
+    '<span style="font-size:20px;font-weight:800;margin-left:12px;vertical-align:middle">' + L("Today", "Hoje") + "</span>" +
+    '<div style="color:#cbd5e1;font-size:13px;margin-top:6px">' + D(t.day) + " · " + (t.scope ? e(t.scope) + " · " : "") + L("only what needs action", "só o que precisa de ação") + "</div></div>";
+  h += '<table cellpadding="0" cellspacing="0" style="width:100%;margin-top:12px"><tr>' +
+    tile(s.act.length, L("vehicles", "viaturas"), "") + tile(s.off.length, L("off the road", "fora de serviço"), "bad") +
+    tile(s.nFaults, L("open faults", "avarias em aberto"), "warn") + tile(s.overdue, L("services overdue", "revisões atrasadas"), "bad") + "</tr><tr>" +
+    tile(s.svc.length - s.overdue, L("services due soon", "revisões para breve"), "") + tile(s.docs.filter(function (x) { return x.e.days < 0; }).length, L("documents expired", "documentos vencidos"), "bad") +
+    tile(s.missed.length, L("no check for 7+ days", "sem inspeção há 7+ dias"), "warn") + '<td style="width:25%"></td></tr></table>';
+  // ⛔ off the road
+  h += box("⛔ " + L("Off the road", "Fora de serviço"), s.off.length, s.off.map(function (v) {
+    return row(v.reg, T(v.opWhy || L("Not operational", "Fora de serviço")), e(v.site), "bad"); }).join(""), L("Every vehicle is operational.", "Todas as viaturas estão operacionais."));
+  // ⚠ vehicles with faults – every fault listed
+  h += box("⚠ " + L("Vehicles with faults", "Viaturas com avarias"), s.fregs.length, s.fregs.map(function (r) {
+    const l = s.faults[r], v = s.act.filter(function (x) { return x.reg === r; })[0] || {};
+    const first = l.map(function (d) { return d.date; }).filter(String).sort(function (a, b) { return new Date(a) - new Date(b); })[0] || "";
+    const list = l.map(function (d) {
+      const prog = /progress/i.test(d.status || "");
+      return '<div style="margin:2px 0;font-size:13px">' + (d.item === s.START ? "⛔ " : prog ? "◐ " : "✗ ") + "<b>" + TL(d.item) + "</b>: " + T(d.problem) +
+        (prog ? ' <span style="color:' + C.warn + '">– ' + L("in progress", "em curso") + "</span>" : "") +
+        (d.times > 1 ? ' <span style="color:' + C.muted + '">· ' + L("reported " + d.times + "×", "reportada " + d.times + "×") + "</span>" : "") + "</div>";
+    }).join("");
+    return row(r, '<div style="font-size:12px;color:' + C.muted + '">' + e(v.make || "") + " · " + e(v.site || "") + " · " + l.length + " " + L(l.length === 1 ? "fault" : "faults", l.length === 1 ? "avaria" : "avarias") + "</div>" + list,
+      L("since ", "desde ") + D(first), s.ws(r) ? "bad" : "");
+  }).join(""), L("No open faults.", "Sem avarias em aberto."));
+  // 🔧 service due
+  h += box("🔧 " + L("Service due", "Revisões"), s.svc.length, s.svc.map(function (v) {
+    const lab = pt ? String(v.label || v.status || "").replace(/OVERDUE/i, "ATRASADA").replace(/Due soon/i, "Em breve").replace(/\bdate\b/i, "data") : String(v.label || v.status || "");
+    const side = v.kmTo !== null && v.kmTo !== undefined && v.kmTo !== "" ? (v.kmTo < 0 ? fmtNum_(-v.kmTo) + L(" km over", " km a mais") : L(fmtNum_(v.kmTo) + " km to go", "faltam " + fmtNum_(v.kmTo) + " km")) : D(v.nextDate || "");
+    return row(v.reg, "<b>" + e(lab) + "</b>" + (v.latestKm ? ' <span style="color:' + C.muted + ';font-size:12px">· ' + fmtNum_(v.latestKm) + " km</span>" : ""), side, v.status === "OVERDUE" ? "bad" : "");
+  }).join(""), L("No services due.", "Nenhuma revisão para breve."));
+  // 📄 documents
+  const docName = function (x) { return pt ? ({ Inspection: "Inspeção", Imposto: "Imposto", Insurance: "Seguro" }[x] || x) : x; };
+  h += box("📄 " + L("Documents", "Documentos"), s.docs.length, s.docs.map(function (x) {
+    return row(x.v.reg, e(docName(x.e.what)) + " " + D(x.e.date), x.e.days < 0 ? '<b style="color:' + C.bad + '">' + L("EXPIRED", "VENCIDO") + "</b>" : L(x.e.days + " days", x.e.days + " dias"), x.e.days < 0 ? "bad" : "");
+  }).join(""), L("No documents expiring in the next 30 days.", "Nenhum documento vence nos próximos 30 dias."));
+  // 📋 no driver check for 7+ days
+  h += box("📋 " + L("No driver check for 7+ days", "Sem inspeção do motorista há 7+ dias"), s.missed.length, s.missed.map(function (v) {
+    return row(v.reg, e(v.make) + ' <span style="color:' + C.muted + ';font-size:12px">· ' + e(v.site) + "</span>", v.check && v.check.date ? L("last ", "última ") + D(v.check.date) : L("never", "nunca"));
+  }).join(""), L("Every vehicle was checked this week.", "Todas as viaturas foram inspecionadas esta semana."));
+  // work recorded – last 7 days
+  h += box(L("Work recorded – last 7 days", "Trabalhos registados – últimos 7 dias"), s.work.length, s.work.map(function (w) {
+    return row(w.reg, "<b>" + e(w.type || "") + "</b>" + (w.src === "supervisor" ? ' <span style="color:' + C.muted + ';font-size:12px">' + L("supervisor app", "app do supervisor") + "</span>" : "") +
+      (w.work ? "<br>" + T(w.work) : ""), D(w.date) + "<br>" + (w.total !== null && w.total !== undefined ? fmtNum_(w.total) + " " + cur : L("to cost", "sem custo")));
+  }).join(""), L("No work recorded in the last 7 days.", "Nenhum trabalho registado nos últimos 7 dias."));
+  // latest driver checks
+  h += box(L("Latest driver checks", "Últimas inspeções dos motoristas"), s.checks.length, s.checks.map(function (c) {
+    const open = c.faults && c.faults.length ? c.open : (c.closed ? 0 : c.problems);
+    const badge = c.starts === "No" && open ? '<b style="color:' + C.bad + '">⛔ ' + L("WILL NOT START", "NÃO ARRANCA") + "</b>"
+      : c.result === "ALL OK" || !c.problems ? '<b style="color:' + C.ok + '">✓ ' + L("All OK", "Tudo OK") + "</b>"
+      : !open ? '<span style="color:' + C.ok + '">✓ ' + L(c.problems + " fault" + (c.problems === 1 ? "" : "s") + " fixed", c.problems + (c.problems === 1 ? " avaria reparada" : " avarias reparadas")) + "</span>"
+      : '<b style="color:' + C.bad + '">⚠ ' + L(open + " open", open + " em aberto") + "</b>" + (open < c.problems ? ' <span style="color:' + C.muted + '">· ' + (c.problems - open) + " " + L("fixed", "reparadas") + "</span>" : "");
+    const lines = c.faults && c.faults.length ? c.faults.map(function (f) {
+      const fixed = /^closed$/i.test(f.status), prog = /progress/i.test(f.status);
+      return '<div style="font-size:12px;color:' + (fixed ? C.ok : prog ? C.warn : C.bad) + '">' + (fixed ? "✓ " : prog ? "◐ " : "✗ ") + "<b>" + TL(f.item) + "</b>: " + T(f.problem) + "</div>";
+    }).join("") : "";
+    return row(c.reg, '<div style="font-size:12px;color:' + C.muted + '">' + e(c.make) + " · " + e(c.site) + " · " + e(c.by) + (c.km ? " · " + fmtNum_(c.km) + " km" : "") + "</div>" + badge + lines,
+      D(c.received), c.starts === "No" && open ? "bad" : "");
+  }).join(""), L("No checks received yet.", "Ainda não chegaram inspeções."));
+  h += '<p style="margin:18px 0 0"><a href="' + CONTROLLER_PAGE_URL + '#today" style="background:' + C.navy + ';color:#fff;text-decoration:none;font-weight:700;padding:10px 18px;border-radius:999px;display:inline-block">' +
+    L("Open the Today page", "Abrir a página Hoje") + "</a></p>" +
+    '<p style="color:' + C.muted + ';font-size:12px;margin-top:22px">' +
+    L("Automatic email from DM27 Fleet – the same as the Today page of the controller, every morning at 06:00." + (t.scope ? " This version covers " + e(t.scope) + " only." : "") +
+        " Notes typed in Portuguese are translated automatically – the original is shown in grey. To change your days, language or report, reply to this email.",
+      "Email automático do DM27 Fleet – igual à página Hoje do controlador, todas as manhãs às 06:00." + (t.scope ? " Esta versão cobre só " + e(t.scope) + "." : "") +
+        " Notas escritas em inglês são traduzidas automaticamente – o original aparece a cinzento. Para mudar os dias, a língua ou o relatório, responda a este email.") + "</p></div>";
+  return h;
+}
+/** Preview of the Today-screen email (whole fleet, English) – sent to you only. */
+function todayEmailPreview() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet(), t = todayEmailData_(ss, null);
+  sendMail_({ to: Session.getEffectiveUser().getEmail(), subject: "[Preview] " + todayEmailSubject_(t, "en"), htmlBody: todayEmailHtml_(ss, t, settings_(ss), "en") });
+  return "sent";
+}
+/** Adds the Report column (Daily summary / Today screen) to the Supervisors tab. */
+function setupReportColumn() {
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName("Supervisors"); if (!sh) return "no Supervisors tab";
+  const hs = headers_(sh); if (hs.indexOf(REPORT_COL_) >= 0) return "already there";
+  const c = hs.length + 1, n = Math.max(sh.getLastRow() - 1, 1) + 40;
+  sh.getRange(1, c).setValue(REPORT_COL_).setFontWeight("bold").setFontColor("#ffffff").setBackground("#5f6368").setHorizontalAlignment("center")
+    .setNote("Which email: Daily summary (the last 24 hours) or Today screen (the same as the Today page of the controller: everything that needs action now).");
+  sh.getRange(2, c, n, 1).setValue(REPORT_DAILY_).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList([REPORT_DAILY_, REPORT_TODAY_], true).build());
+  sh.setColumnWidth(c, 120);
+  return "Report column added";
+}
+const REPORT_COL_ = "Report", REPORT_DAILY_ = "Daily summary", REPORT_TODAY_ = "Today screen";
