@@ -568,6 +568,7 @@ function onOpen() {
     .addItem("Set up the Workshops tab (workshop app logins)", "setupWorkshops")
     .addItem("Set up daily email days & language (Supervisors tab)", "setupDailyGrid")
     .addItem("Preview today's daily emails (sent to you)", "dailySummaryPreview")
+    .addItem("Send a test email", "sendTestEmail")
     .addSeparator()
     .addItem("Run setup again", "setup")
     .addToUi();
@@ -2684,6 +2685,15 @@ function trTo_(text, target, e, muted, labelOnly) {
 }
 function enPt_(text, e, muted) { return trTo_(text, "en", e, muted); }
 
+
+/** Test email to you – checks the "Copy of every email to" copy arrives (menu: Send a test email). */
+function sendTestEmail() {
+  const me = Session.getEffectiveUser().getEmail(), set = settings_(SpreadsheetApp.getActiveSpreadsheet());
+  sendMail_({ to: me, subject: "DM27 Fleet – test email " + new Date().toISOString().slice(0, 16).replace("T", " "),
+    htmlBody: "<p>Test email from DM27 Fleet.</p><p>A hidden copy should arrive at: <b>" + esc_(set["Copy of every email to"] || "(none set)") + "</b><br>Replies go to: <b>" +
+      esc_(set["Replies go to"] || "(this Google account)") + "</b></p>" });
+  return "sent to " + me;
+}
 
 /** Every system email goes through here: adds the "Copy of every email to" BCC and the "Replies go to" address from Settings.
  *  Accepts both MailApp forms: sendMail_({to, subject, …}) and sendMail_(to, subject, body, options). */
