@@ -2805,9 +2805,11 @@ function todayEmailHtml_(ss, t, set, lang) {
       '<td class="tcol" width="50%" style="vertical-align:top;padding-left:8px">' + (b || "") + "</td></tr></table>";
   };
   const tile = function (n, label, kind) {
+    // a table cell, not a floating box: Outlook and some Gmail apps drop inline-block and stack the boxes full width
     const k = n ? kind : "", bar = k === "bad" ? C.bad : k === "warn" ? C.warnbar : "#cbd5e1", col = k === "bad" ? C.bad : k === "warn" ? C.warn : C.ink;
-    return '<div class="tile" style="display:inline-block;vertical-align:top;box-sizing:border-box;width:144px;margin:0 8px 8px 0;background:#fff;border:1px solid ' + C.line + ";border-left:5px solid " + bar + ';border-radius:14px;padding:12px 12px;' + F + '">' +
-      '<div style="font-size:28px;line-height:1.1;font-weight:700;color:' + col + '">' + n + '</div><div style="font-size:12px;color:' + C.muted + ';margin-top:2px;min-height:32px">' + label + "</div></div>";
+    return '<td class="tile" width="14%" style="width:14%;padding:0 4px 8px;vertical-align:top">' +
+      '<table cellpadding="0" cellspacing="0" width="100%" style="border-collapse:separate"><tr><td bgcolor="#ffffff" style="background:#fff;border:1px solid ' + C.line + ";border-left:5px solid " + bar + ';border-radius:14px;padding:12px 10px;' + F + '">' +
+      '<div style="font-size:28px;line-height:1.1;font-weight:700;color:' + col + '">' + n + '</div><div style="font-size:12px;color:' + C.muted + ';margin-top:2px;height:32px;overflow:hidden">' + label + "</div></td></tr></table></td>";
   };
 
   // --- sections
@@ -2825,7 +2827,7 @@ function todayEmailHtml_(ss, t, set, lang) {
   const missRows = s.missed.map(function (v) { return row(v.reg, e(v.make), v.check && v.check.date ? L("last ", "última ") + D(v.check.date) : L("never", "nunca")); });
 
   let h = '<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>' +
-    "@media only screen and (max-width:700px){.tcol{display:block!important;width:100%!important;padding:0 0 16px 0!important}.tpair{margin-top:0!important}.tile{width:30%!important;margin-right:2%!important}.wk-hide{display:none!important}.chk-when{display:none!important}.chk-mob{display:inline!important}}</style></head>" +
+    "@media only screen and (max-width:700px){.tcol{display:block!important;width:100%!important;padding:0 0 16px 0!important}.tpair{margin-top:0!important}.tiles{table-layout:auto!important}.tile{display:inline-block!important;width:33%!important;box-sizing:border-box}.wk-hide{display:none!important}.chk-when{display:none!important}.chk-mob{display:inline!important}}</style></head>" +
     '<body style="margin:0;padding:0;background:' + C.bg + '">' +
     '<div style="background:' + C.bg + ";" + F + "color:" + C.ink + '">' +
     // header bar, like the controller
@@ -2838,10 +2840,10 @@ function todayEmailHtml_(ss, t, set, lang) {
     "</tr></table></div>" +
     '<div style="max-width:1100px;margin:0 auto;padding:18px 16px 24px">';
   // tiles
-  h += '<div style="font-size:0">' +
+  h += '<table cellpadding="0" cellspacing="0" width="100%" class="tiles" style="table-layout:fixed;margin:0 -4px;width:calc(100% + 8px)"><tr>' +
     tile(s.act.length, L("vehicles", "viaturas"), "") + tile(s.off.length, L("off the road", "fora de serviço"), "bad") + tile(s.nFaults, L("open faults", "avarias em aberto"), "warn") +
     tile(s.overdue, L("services overdue", "revisões atrasadas"), "bad") + tile(s.svc.length - s.overdue, L("services due soon", "revisões para breve"), "") +
-    tile(s.docs.filter(function (x) { return x.e.days < 0; }).length, L("documents expired", "documentos vencidos"), "bad") + tile(s.missed.length, L("no check for 7+ days", "sem inspeção há 7+ dias"), "warn") + "</div>";
+    tile(s.docs.filter(function (x) { return x.e.days < 0; }).length, L("documents expired", "documentos vencidos"), "bad") + tile(s.missed.length, L("no check for 7+ days", "sem inspeção há 7+ dias"), "warn") + "</tr></table>";
   // two columns of cards, in the page's order
   h += pair(box("⛔ " + L("Off the road", "Fora de serviço"), s.off.length, offRows, L("Every vehicle is operational.", "Todas as viaturas estão operacionais.")),
             box("⚠ " + L("Vehicles with faults", "Viaturas com avarias"), s.fregs.length, faultRows, L("No open faults.", "Sem avarias em aberto.")));
