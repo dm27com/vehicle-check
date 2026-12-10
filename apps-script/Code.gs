@@ -2569,15 +2569,25 @@ function saveWorkshop_(ss, body, w) {
 }
 
 
+const PT_VEHICLE_WORDS_ = [
+  [/\bmacacos?\b/gi, "jack"], [/\bchaves? de rodas?\b/gi, "wheel spanner"], [/\btri[âa]ngulos?\b/gi, "warning triangle"],
+  [/\bcoletes?( refletor(es)?| reflector(es)?)?\b/gi, "reflective vest"], [/\bextintor(es)?\b/gi, "fire extinguisher"],
+  [/\bpastilhas?\b/gi, "brake pads"], [/\bcal[çc]os?\b/gi, "brake shoes"], [/\bpara-?brisas?\b/gi, "windscreen"],
+  [/\bpiscas?\b/gi, "indicator"], [/\bpneus? sobressalentes?\b/gi, "spare tyre"], [/\bsuplente\b/gi, "spare tyre"]
+];
 /** Drivers often type faults in Portuguese. For English emails: "English translation" + the original in small grey text.
  *  Uses Google's built-in translator (free, no key); results are remembered for 6 hours. Falls back to the original text. */
 function enPt_(text, e, muted) {
   text = String(text || "").trim(); if (!text) return "";
   let en = "";
   try {
-    const cache = CacheService.getScriptCache(), k = "tr:" + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, text, Utilities.Charset.UTF_8));
+    const cache = CacheService.getScriptCache(), k = "tr2:" + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, text, Utilities.Charset.UTF_8));
     en = cache.get(k);
-    if (en === null) { en = LanguageApp.translate(text, "", "en") || ""; cache.put(k, en, 21600); }
+    if (en === null) {
+      let src = text;   // vehicle words the translator gets wrong (e.g. "macaco" = car jack, not monkey)
+      PT_VEHICLE_WORDS_.forEach(function (w) { src = src.replace(w[0], w[1]); });
+      en = LanguageApp.translate(src, "", "en") || ""; cache.put(k, en, 21600);
+    }
   } catch (err) { en = ""; }
   const same = function (a, b) { return String(a).toLowerCase().replace(/[^a-z0-9]/g, "") === String(b).toLowerCase().replace(/[^a-z0-9]/g, ""); };
   if (!en || same(en, text)) return e(text);
