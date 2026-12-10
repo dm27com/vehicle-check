@@ -1220,9 +1220,46 @@ function sendDailySummary_(onlyTo) {
   return "sent to " + to;
 }
 
-function dailySummaryData_(ss) {
+/** The daily summary for everyone with Active = Yes on the Supervisors tab: "All sites" → whole fleet, "Own site" → that depot only
+ *  (the whole depot group the site belongs to). Addresses already on Settings → "Daily summary to" are skipped (they get the normal one).
+ *  previewTo: send every version to that one address instead, marked [Preview for …]. Returns what was (or would be) sent. */
+function sendDailySummaryToSupervisors_(previewTo) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet(), set = settings_(ss), gs = groups_(ss), out = [];
+  const already = String(set["Daily summary to"] || "").toLowerCase().split(/[,;\s]+/).filter(String);
+  const versions = {};   // one email per version, all its people in To
+  table_(ss, "Supervisors").rows.forEach(function (r) {
+    if (String(r["Active"]).trim().toLowerCase() !== "yes") return;
+    const email = String(r["Email"] || "").trim();
+    if (!/^[^@\s,]+@[^@\s,]+\.[a-z]{2,}$/i.test(email)) { out.push("SKIPPED – bad address: " + r["Name"] + " <" + email + ">"); return; }
+    if (already.indexOf(email.toLowerCase()) >= 0) { out.push("skipped – already on Daily summary to: " + email); return; }
+    let key = "ALL", login = null;
+    if (!/^all/i.test(String(r["Receives"] || ""))) {
+      const site = String(r["Site"] || "").trim().toLowerCase();
+      const g = gs.filter(function (x) { return x.sites.indexOf(site) >= 0; })[0];
+      login = g ? { name: g.name, all: false, groups: [g.name], sites: g.sites } : { name: String(r["Site"]).trim(), all: false, groups: [], sites: [site] };
+      key = login.name;
+    }
+    (versions[key] = versions[key] || { login: login, to: [], names: [] }).to.push(email);
+    versions[key].names.push(String(r["Name"] || "").trim());
+  });
+  Object.keys(versions).forEach(function (k) {
+    const v = versions[k], d = dailySummaryData_(ss, v.login);
+    const subj = (previewTo ? "[Preview for " + v.to.join(", ") + "] " : "") + "DM27 Fleet daily summary" + (v.login ? " – " + v.login.name : "") + " – " + d.day + ": " +
+      d.checks.length + " check" + (d.checks.length === 1 ? "" : "s") + ", " + d.newProblems + " new problem" + (d.newProblems === 1 ? "" : "s") + ", " +
+      d.notOp.length + " not operational, " + d.overdue.length + " service overdue";
+    MailApp.sendEmail({ to: previewTo || v.to.join(","), subject: subj, name: "DM27 Fleet", htmlBody: dailySummaryHtml_(ss, d, set),
+      body: "This email needs HTML to display. Open the controller page: " + CONTROLLER_PAGE_URL });
+    out.push((previewTo ? "PREVIEW " : "SENT ") + (v.login ? v.login.name : "whole fleet") + " (" + d.fleetSize + " vehicles) → " + v.to.join(", "));
+  });
+  console.log(out.join("\n"));
+  return out.join("\n");
+}
+function previewDailyToSupervisors() { return sendDailySummaryToSupervisors_(Session.getEffectiveUser().getEmail()); }
+function sendDailyToSupervisors() { return sendDailySummaryToSupervisors_(null); }
+
+function dailySummaryData_(ss, login) {   // login = null → whole fleet; a depot login → only its sites
   const tz = ss.getSpreadsheetTimeZone(), now = new Date(), since = now.getTime() - 24 * 3600 * 1000;
-  const cd = controllerData_(ss), set = settings_(ss), warn = Number(set["Expiry warning (days)"]) || 30;
+  const cd = controllerData_(ss, login || null), set = settings_(ss), warn = Number(set["Expiry warning (days)"]) || 30;
   const fleet = cd.fleet.filter(function (v) { return v.active !== false; });
   const checks = cd.checks.filter(function (c) { return c.t >= since; });
   // work ENTERED in the last 24 hours (by when it was typed in, not the job date – a job dated earlier but entered yesterday must still be reported)
@@ -1234,8 +1271,9 @@ function dailySummaryData_(ss) {
   docs.sort(function (a, b) { return a.days - b.days; });
   let needCost = [];
   try { needCost = accountsData_(ss).jobs.filter(function (j) { return j.needsCost; }); } catch (e) {}
+  if (login && !login.all) { const mine = {}; fleet.forEach(function (v) { mine[normReg_(v.reg)] = 1; }); needCost = needCost.filter(function (j) { return mine[normReg_(j.reg)]; }); }
   return {
-    day: Utilities.formatDate(now, tz, "d MMM yyyy"), checks: checks, work: work,
+    day: Utilities.formatDate(now, tz, "d MMM yyyy"), checks: checks, work: work, scope: login && !login.all ? login.name : "",
     newProblems: checks.reduce(function (n, c) { return n + (c.closed ? 0 : c.faults && c.faults.length ? c.open : (Number(c.problems) || 0)); }, 0),
     notOp: fleet.filter(function (v) { return v.operational === false; }),
     overdue: fleet.filter(function (v) { return /OVERDUE/i.test(v.label || v.status || ""); }),
@@ -1268,7 +1306,7 @@ function dailySummaryHtml_(ss, d, set) {
     '<div style="background:' + C.navy + ';border-radius:16px;padding:18px 22px;color:#fff">' +
     '<img src="https://dm27.com/fleet/app/icons/dm27fleet-header.png" alt="DM27 Fleet" height="40" style="height:40px;border-radius:6px;vertical-align:middle">' +
     '<span style="font-size:20px;font-weight:800;margin-left:12px;vertical-align:middle">Daily summary</span>' +
-    '<div style="color:#cbd5e1;font-size:13px;margin-top:6px">' + e(d.day) + " · last 24 hours · " + d.fleetSize + " active vehicles</div></div>" +
+    '<div style="color:#cbd5e1;font-size:13px;margin-top:6px">' + e(d.day) + " · last 24 hours · " + (d.scope ? e(d.scope) + " · " : "") + d.fleetSize + " active vehicles</div></div>" +
     '<table cellpadding="0" cellspacing="0" style="width:100%;margin-top:12px"><tr>' +
     tile(d.checks.length, "checks in", false) + tile(d.newProblems, "new problems", true) + tile(d.notOp.length, "not operational", true) +
     tile(d.overdue.length, "service overdue", true) + tile(d.docs.filter(function (x) { return x.days < 0; }).length, "documents expired", true) +
