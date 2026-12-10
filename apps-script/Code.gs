@@ -1315,7 +1315,7 @@ function dailySummaryHtml_(ss, d, set) {
   h += sec("Checks received", d.checks.length, table(["Received", "Vehicle", "Check", "By", "Result"], d.checks.map(function (c) {
     const fl = function (f) {
       const fixed = /^closed$/i.test(f.status), prog = /progress/i.test(f.status);
-      return '<div style="font-size:13px;color:' + (fixed ? C.ok : prog ? C.warn : C.bad) + '">' + (fixed ? "✓ " : prog ? "◐ " : "✗ ") + "<b>" + e(f.item) + "</b>: " + e(f.problem) +
+      return '<div style="font-size:13px;color:' + (fixed ? C.ok : prog ? C.warn : C.bad) + '">' + (fixed ? "✓ " : prog ? "◐ " : "✗ ") + "<b>" + e(f.item) + "</b>: " + enPt_(f.problem, e, C.muted) +
         (fixed ? ' <span style="color:' + C.muted + '">– fixed ' + e(f.on) + (f.action ? ": " + e(f.action) : "") + "</span>"
           : prog ? ' <span style="color:' + C.muted + '">– in progress' + (f.action ? ": " + e(f.action) : "") + "</span>" : "") + "</div>";
     };
@@ -1325,7 +1325,7 @@ function dailySummaryHtml_(ss, d, set) {
         (c.starts === "No" && c.open ? ' <b style="color:' + C.bad + '">· WON\'T START</b>' : "") + c.faults.map(fl).join("")
       : c.closed ? '<span style="color:' + C.muted + '">' + (c.problems || 0) + " problems · faults closed</span>"
       : c.problems ? '<b style="color:' + C.bad + '">' + c.problems + " problem" + (c.problems > 1 ? "s" : "") + "</b>" + (c.starts === "No" ? ' <b style="color:' + C.bad + '">· WON\'T START</b>' : "") +
-        '<div style="color:' + C.bad + ';font-size:13px">' + e(String(c.details || "")).replace(/\n/g, "<br>") + "</div>"
+        '<div style="color:' + C.bad + ';font-size:13px">' + String(c.details || "").split("\n").map(function (l) { return enPt_(l, e, C.muted); }).join("<br>") + "</div>"
       : '<span style="color:' + C.ok + ';font-weight:700">✓ All OK</span>';
     return [e(c.received), link(c.reg) + '<div style="color:' + C.muted + ';font-size:12px">' + e(c.make) + " · " + e(c.site) + "</div>", e(c.type), e(c.by), res];
   })), "No checks came in over the last 24 hours.");
@@ -1358,10 +1358,11 @@ function dailySummaryHtml_(ss, d, set) {
     }).join(" &nbsp;· ")];
   })), "Every vehicle was checked in the last 7 days.");
 
-  h += '<p style="margin:26px 0 0;font-size:14px">' + d.openDefects + " open defect" + (d.openDefects === 1 ? "" : "s") + " across the fleet · " +
+  h += '<p style="margin:26px 0 0;font-size:14px">' + d.openDefects + " open defect" + (d.openDefects === 1 ? "" : "s") + (d.scope ? " in " + e(d.scope) : " across the fleet") + " · " +
     d.needCost.length + " job" + (d.needCost.length === 1 ? "" : "s") + " waiting for costs (" + cur + ").</p>" +
     '<p style="margin:18px 0 0"><a href="' + CONTROLLER_PAGE_URL + '" style="background:' + C.navy + ';color:#fff;text-decoration:none;font-weight:700;padding:10px 18px;border-radius:999px;display:inline-block">Open the controller page</a></p>' +
-    '<p style="color:' + C.muted + ';font-size:12px;margin-top:22px">Automatic email from DM27 Fleet, every morning at 06:00. Change who gets it on the Settings tab of the Vehicle Checks sheet (“Daily summary to”).</p></div>';
+    '<p style="color:' + C.muted + ';font-size:12px;margin-top:22px">Automatic email from DM27 Fleet, every morning at 06:00.' + (d.scope ? " This version covers " + e(d.scope) + " only." : "") +
+    ' Faults the drivers typed in Portuguese are translated automatically – the original is shown in grey. To be added or removed, reply to this email.</p></div>';
   return h;
 }
 
@@ -2565,4 +2566,20 @@ function saveWorkshop_(ss, body, w) {
     return { ok: true };
   }
   return { ok: false, error: "bad kind" };
+}
+
+
+/** Drivers often type faults in Portuguese. For English emails: "English translation" + the original in small grey text.
+ *  Uses Google's built-in translator (free, no key); results are remembered for 6 hours. Falls back to the original text. */
+function enPt_(text, e, muted) {
+  text = String(text || "").trim(); if (!text) return "";
+  let en = "";
+  try {
+    const cache = CacheService.getScriptCache(), k = "tr:" + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, text, Utilities.Charset.UTF_8));
+    en = cache.get(k);
+    if (en === null) { en = LanguageApp.translate(text, "", "en") || ""; cache.put(k, en, 21600); }
+  } catch (err) { en = ""; }
+  const same = function (a, b) { return String(a).toLowerCase().replace(/[^a-z0-9]/g, "") === String(b).toLowerCase().replace(/[^a-z0-9]/g, ""); };
+  if (!en || same(en, text)) return e(text);
+  return e(en) + ' <span style="color:' + (muted || "#64748b") + ';font-size:11px;font-style:italic">(' + e(text) + ")</span>";
 }
