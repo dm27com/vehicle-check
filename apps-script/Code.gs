@@ -2763,94 +2763,125 @@ function todayStats_(cd) {
     checks: (cd.checks || []).slice(0, 12) };
 }
 function todayEmailHtml_(ss, t, set, lang) {
+  // Built to look like the Today page itself: navy header with the gold line, a row of tiles, white cards in two columns,
+  // one line per vehicle, then the work table and the driver-check feed.
   const pt = lang === "pt", L = function (en, p) { return pt ? p : en; }, e = esc_, s = todayStats_(t.cd), cur = e(set["Currency"] || "MZN");
-  const C = { navy: "#011439", gold: "#b7791f", ink: "#0f172a", muted: "#64748b", line: "#e2e8f0", bad: "#dc2626", badbg: "#fdecec", warn: "#b45309", warnbg: "#fff4e0", ok: "#16a34a", okbg: "#e8f7ee" };
+  const C = { navy: "#011439", gold: "#f5a623", head: "#b7791f", ink: "#0f172a", muted: "#64748b", line: "#e2e8f0", row: "#eef1f4", bg: "#f4f6fa",
+    bad: "#c62828", red: "#dc2626", badbg: "#fffafa", warn: "#b45309", warnbar: "#f59e0b", warnbg: "#fff4e0", ok: "#16a34a", okbg: "#e7f6ec" };
+  const F = "font-family:Inter,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;";
   const D = function (x) { return e(pt ? ptMonths_(x) : x); };
   const T = function (x) { return trTo_(x, pt ? "pt" : "en", e, C.muted); };
   const TL = function (x) { return trTo_(x, pt ? "pt" : "en", e, C.muted, true); };
-  const link = function (reg) { return '<a href="' + CONTROLLER_PAGE_URL + "#vehicle/" + encodeURIComponent(normReg_(reg)) + '" style="color:' + C.navy + ';font-weight:800;text-decoration:none">' + e(reg) + "</a>"; };
-  const tile = function (n, label, kind) {
-    const bg = kind === "bad" && n ? C.badbg : kind === "warn" && n ? C.warnbg : "#f8fafc", col = kind === "bad" && n ? C.bad : kind === "warn" && n ? C.warn : C.navy;
-    return '<td style="padding:4px;width:25%"><div style="background:' + bg + ";border:1px solid " + C.line + ';border-radius:12px;padding:10px 6px;text-align:center">' +
-      '<div style="font-size:24px;font-weight:800;color:' + col + '">' + n + '</div><div style="font-size:11px;color:' + C.muted + '">' + label + "</div></div></td>";
+  const vlink = function (reg) { return CONTROLLER_PAGE_URL + "#vehicle/" + encodeURIComponent(normReg_(reg)); };
+  const tag = function (txt, bg, col) { return '<span style="display:inline-block;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:700;background:' + bg + ";color:" + col + '">' + txt + "</span>"; };
+  const count = function (n) { return n ? ' <span style="display:inline-block;min-width:12px;padding:0 7px;border-radius:999px;background:' + C.red + ';color:#fff;font-size:12px;font-weight:700;letter-spacing:0;text-align:center;vertical-align:middle">' + n + "</span>" : ""; };
+  const h2 = function (title, n, extra) {
+    return '<div style="font-size:12px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:' + C.head + ';margin:0 0 10px">' +
+      '<span style="display:inline-block;width:18px;height:2px;background:' + C.head + ';vertical-align:middle;margin-right:8px"></span>' + title + count(n) +
+      (extra ? ' <span style="font-size:12px;font-weight:400;letter-spacing:0;text-transform:none;color:' + C.muted + '">' + extra + "</span>" : "") + "</div>";
   };
+  const card = function (inner) { return '<div style="background:#fff;border:1px solid ' + C.line + ';border-radius:18px;padding:18px 20px">' + inner + "</div>"; };
+  // a Today-page row: registration · what · when
+  const row = function (reg, main, side, bad) {
+    const col = bad ? C.bad : C.ink;
+    return '<tr><td style="padding:8px 10px 8px 0;border-bottom:1px solid ' + C.row + ';vertical-align:top;white-space:nowrap;width:100px">' +
+      '<a href="' + vlink(reg) + '" style="color:' + col + ';font-weight:700;text-decoration:none">' + e(reg) + "</a></td>" +
+      '<td style="padding:8px 10px 8px 0;border-bottom:1px solid ' + C.row + ';vertical-align:top;color:' + C.ink + '">' + main + "</td>" +
+      '<td style="padding:8px 0;border-bottom:1px solid ' + C.row + ';vertical-align:top;text-align:right;white-space:nowrap;font-size:12px;color:' + (bad ? C.bad : C.muted) + '">' + (side || "") + "</td></tr>";
+  };
+  const MAXROWS = 9;   // the page shows about this many before its list scrolls
   const box = function (title, n, rows, empty) {
-    return '<div style="border:1px solid ' + C.line + ';border-radius:14px;padding:12px 14px;margin-top:14px">' +
-      '<div style="font-size:15px;font-weight:800;color:' + C.navy + ';margin-bottom:6px">' + title + (n ? ' <span style="background:' + C.navy + ';color:#fff;border-radius:999px;padding:1px 8px;font-size:12px;margin-left:4px">' + n + "</span>" : "") + "</div>" +
-      (n ? '<table cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;font-size:14px">' + rows + "</table>" : '<p style="color:' + C.muted + ';margin:0;font-size:14px">' + empty + "</p>") + "</div>";
+    const more = rows.length > MAXROWS ? '<p style="margin:10px 0 0;font-size:13px"><a href="' + CONTROLLER_PAGE_URL + '#today" style="color:' + C.navy + ';font-weight:700">' +
+      L("+ " + (rows.length - MAXROWS) + " more – open the Today page", "+ " + (rows.length - MAXROWS) + " – abrir a página Hoje") + "</a></p>" : "";
+    return card(h2(title, n) + (n ? '<table cellpadding="0" cellspacing="0" width="100%" style="border-collapse:collapse;font-size:14px">' + rows.slice(0, MAXROWS).join("") + "</table>" + more
+      : '<p style="margin:0;color:' + C.muted + ';font-size:14px">' + empty + "</p>"));
   };
-  const row = function (reg, main, side, kind) {
-    return '<tr><td style="padding:7px 6px;border-top:1px solid #eef2f7;vertical-align:top;width:110px;white-space:nowrap;' + (kind === "bad" ? "border-left:4px solid " + C.bad + ";" : "") + '">' + link(reg) + "</td>" +
-      '<td style="padding:7px 6px;border-top:1px solid #eef2f7;vertical-align:top' + (kind === "bad" ? ";color:" + C.bad : "") + '">' + main + "</td>" +
-      '<td style="padding:7px 6px;border-top:1px solid #eef2f7;vertical-align:top;text-align:right;color:' + C.muted + ';font-size:12px;white-space:nowrap">' + (side || "") + "</td></tr>";
+  const pair = function (a, b) {
+    return '<table cellpadding="0" cellspacing="0" width="100%" class="tpair" style="border-collapse:separate;margin-top:16px"><tr>' +
+      '<td class="tcol" width="50%" style="vertical-align:top;padding-right:8px">' + a + "</td>" +
+      '<td class="tcol" width="50%" style="vertical-align:top;padding-left:8px">' + (b || "") + "</td></tr></table>";
   };
-  let h = '<div style="font-family:Inter,Segoe UI,Roboto,Arial,sans-serif;color:' + C.ink + ';max-width:760px;margin:0 auto">' +
-    '<div style="background:' + C.navy + ';border-radius:16px;padding:18px 22px;color:#fff;border-bottom:4px solid ' + C.gold + '">' +
-    '<img src="https://dm27.com/fleet/app/icons/dm27fleet-header.png" alt="DM27 Fleet" height="40" style="height:40px;border-radius:6px;vertical-align:middle">' +
-    '<span style="font-size:20px;font-weight:800;margin-left:12px;vertical-align:middle">' + L("Today", "Hoje") + "</span>" +
-    '<div style="color:#cbd5e1;font-size:13px;margin-top:6px">' + D(t.day) + " · " + (t.scope ? e(t.scope) + " · " : "") + L("only what needs action", "só o que precisa de ação") + "</div></div>";
-  h += '<table cellpadding="0" cellspacing="0" style="width:100%;margin-top:12px"><tr>' +
-    tile(s.act.length, L("vehicles", "viaturas"), "") + tile(s.off.length, L("off the road", "fora de serviço"), "bad") +
-    tile(s.nFaults, L("open faults", "avarias em aberto"), "warn") + tile(s.overdue, L("services overdue", "revisões atrasadas"), "bad") + "</tr><tr>" +
-    tile(s.svc.length - s.overdue, L("services due soon", "revisões para breve"), "") + tile(s.docs.filter(function (x) { return x.e.days < 0; }).length, L("documents expired", "documentos vencidos"), "bad") +
-    tile(s.missed.length, L("no check for 7+ days", "sem inspeção há 7+ dias"), "warn") + '<td style="width:25%"></td></tr></table>';
-  // ⛔ off the road
-  h += box("⛔ " + L("Off the road", "Fora de serviço"), s.off.length, s.off.map(function (v) {
-    return row(v.reg, T(v.opWhy || L("Not operational", "Fora de serviço")), e(v.site), "bad"); }).join(""), L("Every vehicle is operational.", "Todas as viaturas estão operacionais."));
-  // ⚠ vehicles with faults – every fault listed
-  h += box("⚠ " + L("Vehicles with faults", "Viaturas com avarias"), s.fregs.length, s.fregs.map(function (r) {
-    const l = s.faults[r], v = s.act.filter(function (x) { return x.reg === r; })[0] || {};
-    const first = l.map(function (d) { return d.date; }).filter(String).sort(function (a, b) { return new Date(a) - new Date(b); })[0] || "";
-    const list = l.map(function (d) {
-      const prog = /progress/i.test(d.status || "");
-      return '<div style="margin:2px 0;font-size:13px">' + (d.item === s.START ? "⛔ " : prog ? "◐ " : "✗ ") + "<b>" + TL(d.item) + "</b>: " + T(d.problem) +
-        (prog ? ' <span style="color:' + C.warn + '">– ' + L("in progress", "em curso") + "</span>" : "") +
-        (d.times > 1 ? ' <span style="color:' + C.muted + '">· ' + L("reported " + d.times + "×", "reportada " + d.times + "×") + "</span>" : "") + "</div>";
-    }).join("");
-    return row(r, '<div style="font-size:12px;color:' + C.muted + '">' + e(v.make || "") + " · " + e(v.site || "") + " · " + l.length + " " + L(l.length === 1 ? "fault" : "faults", l.length === 1 ? "avaria" : "avarias") + "</div>" + list,
-      L("since ", "desde ") + D(first), s.ws(r) ? "bad" : "");
-  }).join(""), L("No open faults.", "Sem avarias em aberto."));
-  // 🔧 service due
-  h += box("🔧 " + L("Service due", "Revisões"), s.svc.length, s.svc.map(function (v) {
-    const lab = pt ? String(v.label || v.status || "").replace(/OVERDUE/i, "ATRASADA").replace(/Due soon/i, "Em breve").replace(/\bdate\b/i, "data") : String(v.label || v.status || "");
-    const side = v.kmTo !== null && v.kmTo !== undefined && v.kmTo !== "" ? (v.kmTo < 0 ? fmtNum_(-v.kmTo) + L(" km over", " km a mais") : L(fmtNum_(v.kmTo) + " km to go", "faltam " + fmtNum_(v.kmTo) + " km")) : D(v.nextDate || "");
-    return row(v.reg, "<b>" + e(lab) + "</b>" + (v.latestKm ? ' <span style="color:' + C.muted + ';font-size:12px">· ' + fmtNum_(v.latestKm) + " km</span>" : ""), side, v.status === "OVERDUE" ? "bad" : "");
-  }).join(""), L("No services due.", "Nenhuma revisão para breve."));
-  // 📄 documents
-  const docName = function (x) { return pt ? ({ Inspection: "Inspeção", Imposto: "Imposto", Insurance: "Seguro" }[x] || x) : x; };
-  h += box("📄 " + L("Documents", "Documentos"), s.docs.length, s.docs.map(function (x) {
-    return row(x.v.reg, e(docName(x.e.what)) + " " + D(x.e.date), x.e.days < 0 ? '<b style="color:' + C.bad + '">' + L("EXPIRED", "VENCIDO") + "</b>" : L(x.e.days + " days", x.e.days + " dias"), x.e.days < 0 ? "bad" : "");
-  }).join(""), L("No documents expiring in the next 30 days.", "Nenhum documento vence nos próximos 30 dias."));
-  // 📋 no driver check for 7+ days
-  h += box("📋 " + L("No driver check for 7+ days", "Sem inspeção do motorista há 7+ dias"), s.missed.length, s.missed.map(function (v) {
-    return row(v.reg, e(v.make) + ' <span style="color:' + C.muted + ';font-size:12px">· ' + e(v.site) + "</span>", v.check && v.check.date ? L("last ", "última ") + D(v.check.date) : L("never", "nunca"));
-  }).join(""), L("Every vehicle was checked this week.", "Todas as viaturas foram inspecionadas esta semana."));
-  // work recorded – last 7 days
-  h += box(L("Work recorded – last 7 days", "Trabalhos registados – últimos 7 dias"), s.work.length, s.work.map(function (w) {
-    return row(w.reg, "<b>" + e(w.type || "") + "</b>" + (w.src === "supervisor" ? ' <span style="color:' + C.muted + ';font-size:12px">' + L("supervisor app", "app do supervisor") + "</span>" : "") +
-      (w.work ? "<br>" + T(w.work) : ""), D(w.date) + "<br>" + (w.total !== null && w.total !== undefined ? fmtNum_(w.total) + " " + cur : L("to cost", "sem custo")));
-  }).join(""), L("No work recorded in the last 7 days.", "Nenhum trabalho registado nos últimos 7 dias."));
-  // latest driver checks
-  h += box(L("Latest driver checks", "Últimas inspeções dos motoristas"), s.checks.length, s.checks.map(function (c) {
-    const open = c.faults && c.faults.length ? c.open : (c.closed ? 0 : c.problems);
-    const badge = c.starts === "No" && open ? '<b style="color:' + C.bad + '">⛔ ' + L("WILL NOT START", "NÃO ARRANCA") + "</b>"
-      : c.result === "ALL OK" || !c.problems ? '<b style="color:' + C.ok + '">✓ ' + L("All OK", "Tudo OK") + "</b>"
-      : !open ? '<span style="color:' + C.ok + '">✓ ' + L(c.problems + " fault" + (c.problems === 1 ? "" : "s") + " fixed", c.problems + (c.problems === 1 ? " avaria reparada" : " avarias reparadas")) + "</span>"
-      : '<b style="color:' + C.bad + '">⚠ ' + L(open + " open", open + " em aberto") + "</b>" + (open < c.problems ? ' <span style="color:' + C.muted + '">· ' + (c.problems - open) + " " + L("fixed", "reparadas") + "</span>" : "");
-    const lines = c.faults && c.faults.length ? c.faults.map(function (f) {
-      const fixed = /^closed$/i.test(f.status), prog = /progress/i.test(f.status);
-      return '<div style="font-size:12px;color:' + (fixed ? C.ok : prog ? C.warn : C.bad) + '">' + (fixed ? "✓ " : prog ? "◐ " : "✗ ") + "<b>" + TL(f.item) + "</b>: " + T(f.problem) + "</div>";
-    }).join("") : "";
-    return row(c.reg, '<div style="font-size:12px;color:' + C.muted + '">' + e(c.make) + " · " + e(c.site) + " · " + e(c.by) + (c.km ? " · " + fmtNum_(c.km) + " km" : "") + "</div>" + badge + lines,
-      D(c.received), c.starts === "No" && open ? "bad" : "");
-  }).join(""), L("No checks received yet.", "Ainda não chegaram inspeções."));
-  h += '<p style="margin:18px 0 0"><a href="' + CONTROLLER_PAGE_URL + '#today" style="background:' + C.navy + ';color:#fff;text-decoration:none;font-weight:700;padding:10px 18px;border-radius:999px;display:inline-block">' +
-    L("Open the Today page", "Abrir a página Hoje") + "</a></p>" +
-    '<p style="color:' + C.muted + ';font-size:12px;margin-top:22px">' +
-    L("Automatic email from DM27 Fleet – the same as the Today page of the controller, every morning at 06:00." + (t.scope ? " This version covers " + e(t.scope) + " only." : "") +
-        " Notes typed in Portuguese are translated automatically – the original is shown in grey. To change your days, language or report, reply to this email.",
-      "Email automático do DM27 Fleet – igual à página Hoje do controlador, todas as manhãs às 06:00." + (t.scope ? " Esta versão cobre só " + e(t.scope) + "." : "") +
-        " Notas escritas em inglês são traduzidas automaticamente – o original aparece a cinzento. Para mudar os dias, a língua ou o relatório, responda a este email.") + "</p></div>";
+  const tile = function (n, label, kind) {
+    const k = n ? kind : "", bar = k === "bad" ? C.bad : k === "warn" ? C.warnbar : "#cbd5e1", col = k === "bad" ? C.bad : k === "warn" ? C.warn : C.ink;
+    return '<div class="tile" style="display:inline-block;vertical-align:top;box-sizing:border-box;width:144px;margin:0 8px 8px 0;background:#fff;border:1px solid ' + C.line + ";border-left:5px solid " + bar + ';border-radius:14px;padding:12px 12px;' + F + '">' +
+      '<div style="font-size:28px;line-height:1.1;font-weight:700;color:' + col + '">' + n + '</div><div style="font-size:12px;color:' + C.muted + ';margin-top:2px;min-height:32px">' + label + "</div></div>";
+  };
+
+  // --- sections
+  const offRows = s.off.map(function (v) { return row(v.reg, '<span style="color:' + C.ink + '">' + T(v.opWhy || L("Not operational", "Fora de serviço")) + "</span>", e(v.site), true); });
+  const faultRows = s.fregs.map(function (r) {
+    const l = s.faults[r], first = l[0], since = l.map(function (d) { return d.date; }).filter(String).sort(function (a, b) { return new Date(a) - new Date(b); })[0] || first.date;
+    return row(r, l.length + " " + L(l.length === 1 ? "fault" : "faults", l.length === 1 ? "avaria" : "avarias") + " – " + TL(first.item) + (l.length > 1 ? " …" : ""), L("since ", "desde ") + D(since), !!s.ws(r));
+  });
+  const svcRows = s.svc.map(function (v) {
+    const lab = pt ? String(v.label || v.status || "").replace(/OVERDUE/i, "ATRASADA").replace(/Due soon/i, "Em breve") : String(v.label || v.status || "");
+    return row(v.reg, e(lab), v.kmTo !== null && v.kmTo !== undefined && v.kmTo !== "" ? L(fmtNum_(v.kmTo) + " km to go", "faltam " + fmtNum_(v.kmTo) + " km") : D(v.nextDate || ""), v.status === "OVERDUE");
+  });
+  const docName = function (x) { return pt ? ({ Inspection: "Inspeção", Insurance: "Seguro" }[x] || x) : x; };
+  const docRows = s.docs.map(function (x) { return row(x.v.reg, e(docName(x.e.what)) + " " + D(x.e.date), x.e.days < 0 ? L("EXPIRED", "VENCIDO") : L(x.e.days + " days", x.e.days + " dias"), x.e.days < 0); });
+  const missRows = s.missed.map(function (v) { return row(v.reg, e(v.make), v.check && v.check.date ? L("last ", "última ") + D(v.check.date) : L("never", "nunca")); });
+
+  let h = '<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>' +
+    "@media only screen and (max-width:700px){.tcol{display:block!important;width:100%!important;padding:0 0 16px 0!important}.tpair{margin-top:0!important}.tile{width:30%!important;margin-right:2%!important}.wk-hide{display:none!important}.chk-when{display:none!important}.chk-mob{display:inline!important}}</style></head>" +
+    '<body style="margin:0;padding:0;background:' + C.bg + '">' +
+    '<div style="background:' + C.bg + ";" + F + "color:" + C.ink + '">' +
+    // header bar, like the controller
+    '<div style="background:' + C.navy + ";border-bottom:3px solid " + C.gold + ';padding:12px 20px">' +
+    '<table cellpadding="0" cellspacing="0" width="100%" style="max-width:1100px;margin:0 auto"><tr>' +
+    '<td style="width:60px;vertical-align:middle"><img src="https://dm27.com/fleet/app/icons/dm27fleet-header.png" alt="DM27 Fleet" height="42" style="height:42px;border-radius:8px;display:block"></td>' +
+    '<td style="vertical-align:middle;padding-left:12px;' + F + '"><div style="color:#fff;font-weight:800;font-size:17px">Fleet Controller</div>' +
+    '<div style="color:#cbd5e1;font-size:12px">DM27 Fleet · ' + (t.scope ? e(t.scope) : L("all groups", "todos os grupos")) + " · " + D(t.day) + "</div></td>" +
+    '<td style="vertical-align:middle;text-align:right"><a href="' + CONTROLLER_PAGE_URL + '#today" style="display:inline-block;background:' + C.gold + ";color:" + C.navy + ';font-weight:700;font-size:15px;text-decoration:none;padding:8px 16px;border-radius:999px;' + F + '">' + L("Today", "Hoje") + "</a></td>" +
+    "</tr></table></div>" +
+    '<div style="max-width:1100px;margin:0 auto;padding:18px 16px 24px">';
+  // tiles
+  h += '<div style="font-size:0">' +
+    tile(s.act.length, L("vehicles", "viaturas"), "") + tile(s.off.length, L("off the road", "fora de serviço"), "bad") + tile(s.nFaults, L("open faults", "avarias em aberto"), "warn") +
+    tile(s.overdue, L("services overdue", "revisões atrasadas"), "bad") + tile(s.svc.length - s.overdue, L("services due soon", "revisões para breve"), "") +
+    tile(s.docs.filter(function (x) { return x.e.days < 0; }).length, L("documents expired", "documentos vencidos"), "bad") + tile(s.missed.length, L("no check for 7+ days", "sem inspeção há 7+ dias"), "warn") + "</div>";
+  // two columns of cards, in the page's order
+  h += pair(box("⛔ " + L("Off the road", "Fora de serviço"), s.off.length, offRows, L("Every vehicle is operational.", "Todas as viaturas estão operacionais.")),
+            box("⚠ " + L("Vehicles with faults", "Viaturas com avarias"), s.fregs.length, faultRows, L("No open faults.", "Sem avarias em aberto.")));
+  h += pair(box("🔧 " + L("Service due", "Revisões"), s.svc.length, svcRows, L("No services due.", "Nenhuma revisão para breve.")),
+            box("📄 " + L("Documents", "Documentos"), s.docs.length, docRows, L("No documents expiring in the next 30 days.", "Nenhum documento vence nos próximos 30 dias.")));
+  h += pair(box("📋 " + L("No driver check for 7+ days", "Sem inspeção do motorista há 7+ dias"), s.missed.length, missRows, L("Every vehicle was checked this week.", "Todas as viaturas foram inspecionadas esta semana.")), "");
+  // work recorded – full width table, like the page
+  const th = function (x, right, cls) { return '<th class="' + (cls || "") + '" style="text-align:' + (right ? "right" : "left") + ";font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:" + C.muted + ";font-weight:700;padding:8px 8px;background:#f8fafc;border-bottom:1px solid " + C.line + '">' + x + "</th>"; };
+  const td = function (x, right, cls, bold) { return '<td class="' + (cls || "") + '" style="padding:8px 8px;border-bottom:1px solid ' + C.row + ";vertical-align:top;text-align:" + (right ? "right" : "left") + (bold ? ";font-weight:700" : "") + '">' + x + "</td>"; };
+  h += '<div style="margin-top:16px">' + card(h2(L("Work recorded – last 7 days", "Trabalhos registados – últimos 7 dias"), 0) + (s.work.length
+    ? '<table cellpadding="0" cellspacing="0" width="100%" style="border-collapse:collapse;font-size:14px"><tr>' + th(L("Date", "Data"), false, "wk-hide") + th(L("Matrícula", "Matrícula")) + th(L("Type", "Tipo"), false, "wk-hide") + th(L("Work", "Trabalho")) + th("Total (" + cur + ")", true) + "</tr>" +
+      s.work.map(function (w) {
+        return "<tr>" + td(D(w.date), false, "wk-hide") + td('<a href="' + vlink(w.reg) + '" style="color:' + C.ink + ';text-decoration:none">' + e(w.reg) + "</a>", false, "", true) +
+          td(w.src === "supervisor" ? tag(L("supervisor app", "app do supervisor"), "#eef1f4", "#5d6b7a") : e(w.type || ""), false, "wk-hide") + td(T(w.work || "")) +
+          td(w.total !== null && w.total !== undefined && w.total !== "" ? fmtNum_(w.total) : '<span style="color:' + C.muted + '">' + L("to cost", "sem custo") + "</span>", true) + "</tr>";
+      }).join("") + "</table>"
+    : '<p style="margin:0;color:' + C.muted + ';font-size:14px">' + L("No work recorded in the last 7 days.", "Nenhum trabalho registado nos últimos 7 dias.") + "</p>")) + "</div>";
+  // latest driver checks – the same feed of boxes as the page
+  const chk = function (c) {
+    const open = c.faults && c.faults.length ? c.open : (c.closed ? 0 : c.problems), bad = (c.starts === "No" || c.problems) && open;
+    const badge = c.starts === "No" && open ? tag("⛔ " + L("WILL NOT START", "NÃO ARRANCA"), C.red, "#fff")
+      : c.result === "ALL OK" || !c.problems ? tag("✓ " + L("All OK", "Tudo OK"), C.okbg, C.ok)
+      : !open ? tag("✓ " + L(c.problems + " fault" + (c.problems === 1 ? "" : "s") + " closed", c.problems + (c.problems === 1 ? " avaria fechada" : " avarias fechadas")), "#eef1f4", "#5d6b7a")
+      : tag("⚠ " + L(open + " problem" + (open === 1 ? "" : "s"), open + (open === 1 ? " problema" : " problemas")), C.red, "#fff");
+    const lines = c.faults && c.faults.length ? '<ul style="margin:6px 0 0;padding-left:18px;font-size:14px">' + c.faults.map(function (f) {
+      const fixed = /^closed$/i.test(f.status), prog = /progress/i.test(f.status), col = fixed ? C.ok : prog ? C.warn : C.red;
+      return '<li style="color:' + col + '"><b>' + TL(f.item) + "</b>: " + T(f.problem) + (fixed ? " – " + L("fixed", "reparada") : prog ? " – " + L("in progress", "em curso") : "") + "</li>";
+    }).join("") + "</ul>" : "";
+    return '<a href="' + vlink(c.reg) + '" style="display:block;text-decoration:none;color:' + C.ink + ';margin-bottom:8px">' +
+      '<div style="border:1px solid ' + C.line + ";border-left:5px solid " + (bad ? C.red : C.ok) + ";border-radius:14px;padding:10px 14px;background:" + (bad ? C.badbg : "#fff") + '">' +
+      '<table cellpadding="0" cellspacing="0" width="100%"><tr><td class="chk-when" style="width:130px;vertical-align:top;font-size:13px;color:' + C.muted + ';padding-top:2px">' + D(c.received) + "</td>" +
+      '<td style="vertical-align:top"><div class="chk-in"><b style="font-size:16px">' + e(c.reg) + '</b> <span style="color:' + C.muted + '">' + e(c.make) + " · " + e(c.site) + "</span> " + badge + "</div>" +
+      '<div style="font-size:13px;color:' + C.muted + ';margin-top:3px"><span class="chk-mob" style="display:none">' + L("Received ", "Recebida ") + D(c.received) + " · </span>" + e(c.type || "") + " " + L("check", "inspeção") + " " + D(c.date || "") + " · " + e(c.by) + (c.km ? " · " + fmtNum_(c.km) + " km" : "") + "</div>" +
+      lines + "</td></tr></table></div></a>";
+  };
+  h += '<div style="margin-top:16px">' + card(h2(L("Latest driver checks", "Últimas inspeções dos motoristas"), 0, L("– newest received first · click one to open the vehicle", "– as mais recentes primeiro · clique para abrir a viatura")) +
+    (s.checks.length ? s.checks.map(chk).join("") : '<p style="margin:0;color:' + C.muted + ';font-size:14px">' + L("No checks received yet.", "Ainda não chegaram inspeções.") + "</p>")) + "</div>";
+  h += '<p style="color:' + C.muted + ';font-size:12px;margin:18px 4px 0">' +
+    L("Automatic email from DM27 Fleet – the Today page of the controller, every morning at 06:00." + (t.scope ? " This version covers " + e(t.scope) + " only." : "") +
+        " Click a vehicle to open it. Notes typed in Portuguese are translated – the original is shown in grey. To change your days, language or report, reply to this email.",
+      "Email automático do DM27 Fleet – a página Hoje do controlador, todas as manhãs às 06:00." + (t.scope ? " Esta versão cobre só " + e(t.scope) + "." : "") +
+        " Clique numa viatura para a abrir. Notas escritas em inglês são traduzidas – o original aparece a cinzento. Para mudar os dias, a língua ou o relatório, responda a este email.") +
+    "</p></div></div></body></html>";
   return h;
 }
 /** Preview of the Today-screen email (whole fleet, English) – sent to you only. */
