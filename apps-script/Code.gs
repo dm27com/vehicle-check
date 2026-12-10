@@ -647,7 +647,8 @@ const DEFAULT_SETTINGS = [
   ["Currency", "MZN", "Shown on costs."],
   ["Daily summary to", "rod@lbhmozambique.com, 27@dm27.com", "Gets the daily summary email every morning at 06:00 (Maputo time). Several addresses allowed, separated by commas. Not affected by Email test mode."],
   ["Copy of every email to", "", "A hidden copy (BCC) of every email the system sends goes here – e.g. fleet@yourcompany.com, so it shows in that mailbox. Blank = off."],
-  ["Replies go to", "", "When someone replies to a system email, the reply goes to this address. Blank = the Google account that sends them."]
+  ["Replies go to", "", "When someone replies to a system email, the reply goes to this address. Blank = the Google account that sends them."],
+  ["Send emails from", "", "Emails show as from this address – it must be added in Gmail (Settings → Accounts and Import → Send mail as) of the Google account that runs the system. Blank = that Google account's own address."]
 ];
 const FLEET_SEED = [
   ["ACI 668 MC", "Mazda BT50", "Maputo", "Yes", 7500, 6, 168216, 175716, ""],
@@ -2709,5 +2710,15 @@ function sendMail_(a, subject, body, opts) {
     if (/@/.test(reply) && !o.replyTo) o.replyTo = reply;
   } catch (e) { console.warn("mail settings: " + e); }
   if (!o.name) o.name = "DM27 Fleet";
+  let from = "";
+  try { from = String(settings_(SpreadsheetApp.getActiveSpreadsheet())["Send emails from"] || "").trim(); } catch (e) {}
+  if (/@/.test(from)) {
+    try {
+      if (GmailApp.getAliases().map(function (x) { return x.toLowerCase(); }).indexOf(from.toLowerCase()) < 0) throw new Error(from + " is not a Gmail 'Send mail as' address");
+      const opt = { from: from, name: o.name };
+      ["htmlBody", "cc", "bcc", "replyTo", "attachments", "inlineImages"].forEach(function (k) { if (o[k]) opt[k] = o[k]; });
+      return GmailApp.sendEmail(o.to, o.subject, o.body || "This email needs HTML to display.", opt);
+    } catch (e) { console.warn("sending as " + from + " failed – sent from the Google account instead: " + e); }
+  }
   return MailApp.sendEmail(o);
 }
