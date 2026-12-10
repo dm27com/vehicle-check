@@ -1254,6 +1254,20 @@ function sendDailySummaryToSupervisors_(previewTo) {
   console.log(out.join("\n"));
   return out.join("\n");
 }
+/** One depot group's daily summary to chosen people (to, cc: comma-separated). */
+function sendDailyGroupTo_(groupName, to, cc) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet(), set = settings_(ss);
+  const g = groups_(ss).filter(function (x) { return x.name === groupName; })[0];
+  if (!g) throw new Error("No group " + groupName);
+  const login = { name: g.name, all: false, groups: [g.name], sites: g.sites }, d = dailySummaryData_(ss, login);
+  const subj = "DM27 Fleet daily summary – " + g.name + " – " + d.day + ": " + d.checks.length + " check" + (d.checks.length === 1 ? "" : "s") + ", " +
+    d.newProblems + " new problem" + (d.newProblems === 1 ? "" : "s") + ", " + d.notOp.length + " not operational, " + d.overdue.length + " service overdue";
+  MailApp.sendEmail({ to: to, cc: cc || "", subject: subj, name: "DM27 Fleet", htmlBody: dailySummaryHtml_(ss, d, set),
+    body: "This email needs HTML to display. Open the controller page: " + CONTROLLER_PAGE_URL });
+  console.log("SENT " + g.name + " (" + d.fleetSize + " vehicles) → " + to + (cc ? " cc " + cc : ""));
+}
+function sendTodayNacalaToAlanCcRod() { sendDailyGroupTo_("Nacala & Pemba", "alan@lbhmozambique.com", "rod@lbhmozambique.com"); }
+
 function previewDailyToSupervisors() { return sendDailySummaryToSupervisors_(Session.getEffectiveUser().getEmail()); }
 function sendDailyToSupervisors() { return sendDailySummaryToSupervisors_(null); }
 
