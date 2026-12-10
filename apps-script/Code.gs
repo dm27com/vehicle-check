@@ -2783,7 +2783,7 @@ function todayEmailHtml_(ss, t, set, lang) {
       '<span style="display:inline-block;width:18px;height:2px;background:' + C.head + ';vertical-align:middle;margin-right:8px"></span>' + title + count(n) +
       (extra ? ' <span style="font-size:12px;font-weight:400;letter-spacing:0;text-transform:none;color:' + C.muted + '">' + extra + "</span>" : "") + "</div>";
   };
-  const card = function (inner) { return '<div style="background:#fff;border:1px solid ' + C.line + ';border-radius:18px;padding:18px 20px">' + inner + "</div>"; };
+  const card = function (inner) { return '<table cellpadding="0" cellspacing="0" border="0" width="100%"><tr><td bgcolor="#ffffff" style="background:#ffffff;border:1px solid ' + C.line + ';border-radius:18px;padding:18px 20px;' + F + '">' + inner + "</td></tr></table>"; };
   // a Today-page row: registration · what · when
   const row = function (reg, main, side, bad) {
     const col = bad ? C.bad : C.ink;
@@ -2805,11 +2805,11 @@ function todayEmailHtml_(ss, t, set, lang) {
       '<td class="tcol" width="50%" style="vertical-align:top;padding-left:8px">' + (b || "") + "</td></tr></table>";
   };
   const tile = function (n, label, kind) {
-    // a table cell, not a floating box: Outlook and some Gmail apps drop inline-block and stack the boxes full width
+    // each box is a cell of one table row: every mail program (Outlook too) makes them the same width and height
     const k = n ? kind : "", bar = k === "bad" ? C.bad : k === "warn" ? C.warnbar : "#cbd5e1", col = k === "bad" ? C.bad : k === "warn" ? C.warn : C.ink;
-    return '<td class="tile" width="14%" style="width:14%;padding:0 4px 8px;vertical-align:top">' +
-      '<table cellpadding="0" cellspacing="0" width="100%" style="border-collapse:separate"><tr><td bgcolor="#ffffff" style="background:#fff;border:1px solid ' + C.line + ";border-left:5px solid " + bar + ';border-radius:14px;padding:12px 10px;' + F + '">' +
-      '<div style="font-size:28px;line-height:1.1;font-weight:700;color:' + col + '">' + n + '</div><div style="font-size:12px;color:' + C.muted + ';margin-top:2px;height:32px;overflow:hidden">' + label + "</div></td></tr></table></td>";
+    return '<td class="tile" width="14%" height="70" valign="top" bgcolor="#ffffff" style="width:14%;height:70px;vertical-align:top;background:#ffffff;border:1px solid ' + C.line +
+      ";border-left:5px solid " + bar + ';border-radius:14px;padding:12px 10px;' + F + '">' +
+      '<div style="font-size:28px;line-height:32px;font-weight:700;color:' + col + '">' + n + '</div><div style="font-size:12px;line-height:16px;color:' + C.muted + ';margin-top:2px">' + label + "</div></td>";
   };
 
   // --- sections
@@ -2827,20 +2827,20 @@ function todayEmailHtml_(ss, t, set, lang) {
   const missRows = s.missed.map(function (v) { return row(v.reg, e(v.make), v.check && v.check.date ? L("last ", "última ") + D(v.check.date) : L("never", "nunca")); });
 
   let h = '<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>' +
-    "@media only screen and (max-width:700px){.tcol{display:block!important;width:100%!important;padding:0 0 16px 0!important}.tpair{margin-top:0!important}.tiles{table-layout:auto!important}.tile{display:inline-block!important;width:33%!important;box-sizing:border-box}.wk-hide{display:none!important}.chk-when{display:none!important}.chk-mob{display:inline!important}}</style></head>" +
+    "@media only screen and (max-width:700px){.tcol{display:block!important;width:100%!important;padding:0 0 16px 0!important}.tpair{margin-top:0!important}.tiles{table-layout:auto!important}.tile{display:inline-block!important;width:30%!important;height:auto!important;min-height:84px;margin:0 1% 8px 0!important;box-sizing:border-box}.wk-hide{display:none!important}.chk-when{display:none!important}.chk-mob{display:inline!important}}</style></head>" +
     '<body style="margin:0;padding:0;background:' + C.bg + '">' +
-    '<div style="background:' + C.bg + ";" + F + "color:" + C.ink + '">' +
+    '<table cellpadding="0" cellspacing="0" border="0" width="100%" bgcolor="' + C.bg + '" style="background:' + C.bg + '"><tr><td style="' + F + "color:" + C.ink + '">' +
     // header bar, like the controller
-    '<div style="background:' + C.navy + ";border-bottom:3px solid " + C.gold + ';padding:12px 20px">' +
+    '<table cellpadding="0" cellspacing="0" border="0" width="100%"><tr><td bgcolor="' + C.navy + '" style="background:' + C.navy + ";border-bottom:3px solid " + C.gold + ';padding:12px 20px">' +
     '<table cellpadding="0" cellspacing="0" width="100%" style="max-width:1100px;margin:0 auto"><tr>' +
     '<td style="width:60px;vertical-align:middle"><img src="https://dm27.com/fleet/app/icons/dm27fleet-header.png" alt="DM27 Fleet" height="42" style="height:42px;border-radius:8px;display:block"></td>' +
     '<td style="vertical-align:middle;padding-left:12px;' + F + '"><div style="color:#fff;font-weight:800;font-size:17px">Fleet Controller</div>' +
     '<div style="color:#cbd5e1;font-size:12px">DM27 Fleet · ' + (t.scope ? e(t.scope) : L("all groups", "todos os grupos")) + " · " + D(t.day) + "</div></td>" +
     '<td style="vertical-align:middle;text-align:right"><a href="' + CONTROLLER_PAGE_URL + '#today" style="display:inline-block;background:' + C.gold + ";color:" + C.navy + ';font-weight:700;font-size:15px;text-decoration:none;padding:8px 16px;border-radius:999px;' + F + '">' + L("Today", "Hoje") + "</a></td>" +
-    "</tr></table></div>" +
+    "</tr></table></td></tr></table>" +
     '<div style="max-width:1100px;margin:0 auto;padding:18px 16px 24px">';
   // tiles
-  h += '<table cellpadding="0" cellspacing="0" width="100%" class="tiles" style="table-layout:fixed;margin:0 -4px;width:calc(100% + 8px)"><tr>' +
+  h += '<table cellpadding="0" cellspacing="8" border="0" width="100%" class="tiles" style="table-layout:fixed;border-collapse:separate;border-spacing:8px;margin:-8px 0 0"><tr>' +
     tile(s.act.length, L("vehicles", "viaturas"), "") + tile(s.off.length, L("off the road", "fora de serviço"), "bad") + tile(s.nFaults, L("open faults", "avarias em aberto"), "warn") +
     tile(s.overdue, L("services overdue", "revisões atrasadas"), "bad") + tile(s.svc.length - s.overdue, L("services due soon", "revisões para breve"), "") +
     tile(s.docs.filter(function (x) { return x.e.days < 0; }).length, L("documents expired", "documentos vencidos"), "bad") + tile(s.missed.length, L("no check for 7+ days", "sem inspeção há 7+ dias"), "warn") + "</tr></table>";
@@ -2886,7 +2886,7 @@ function todayEmailHtml_(ss, t, set, lang) {
         " Click a vehicle to open it. Notes typed in Portuguese are translated – the original is shown in grey. To change your days, language or report, reply to this email.",
       "Email automático do DM27 Fleet – a página Hoje do controlador, todas as manhãs às 06:00." + (t.scope ? " Esta versão cobre só " + e(t.scope) + "." : "") +
         " Clique numa viatura para a abrir. Notas escritas em inglês são traduzidas – o original aparece a cinzento. Para mudar os dias, a língua ou o relatório, responda a este email.") +
-    "</p></div></div></body></html>";
+    "</p></div></td></tr></table></body></html>";
   return h;
 }
 /** Preview of the Today-screen email (whole fleet, English) – sent to you only. */
