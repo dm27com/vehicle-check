@@ -2714,6 +2714,9 @@ function sendMail_(a, subject, body, opts) {
     if (/@/.test(reply) && !o.replyTo) o.replyTo = reply;
   } catch (e) { console.warn("mail settings: " + e); }
   if (!o.name) o.name = "DM27 Fleet";
+  // GmailApp mangles 4-byte characters (most emoji) – send them as HTML codes, and keep them out of the subject
+  if (o.htmlBody) o.htmlBody = String(o.htmlBody).replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g, function (c) { return "&#" + c.codePointAt(0) + ";"; });
+  if (o.subject) o.subject = String(o.subject).replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]\uFE0F?\s?/g, "");
   let from = "";
   try { from = String(settings_(SpreadsheetApp.getActiveSpreadsheet())["Send emails from"] || "").trim(); } catch (e) {}
   if (/@/.test(from)) {
@@ -2842,12 +2845,12 @@ function todayEmailHtml_(ss, t, set, lang) {
   // two columns of cards, in the page's order
   h += pair(box("⛔ " + L("Off the road", "Fora de serviço"), s.off.length, offRows, L("Every vehicle is operational.", "Todas as viaturas estão operacionais.")),
             box("⚠ " + L("Vehicles with faults", "Viaturas com avarias"), s.fregs.length, faultRows, L("No open faults.", "Sem avarias em aberto.")));
-  h += pair(box("🔧 " + L("Service due", "Revisões"), s.svc.length, svcRows, L("No services due.", "Nenhuma revisão para breve.")),
-            box("📄 " + L("Documents", "Documentos"), s.docs.length, docRows, L("No documents expiring in the next 30 days.", "Nenhum documento vence nos próximos 30 dias.")));
-  h += pair(box("📋 " + L("No driver check for 7+ days", "Sem inspeção do motorista há 7+ dias"), s.missed.length, missRows, L("Every vehicle was checked this week.", "Todas as viaturas foram inspecionadas esta semana.")), "");
+  h += pair(box("&#128295; " + L("Service due", "Revisões"), s.svc.length, svcRows, L("No services due.", "Nenhuma revisão para breve.")),
+            box("&#128196; " + L("Documents", "Documentos"), s.docs.length, docRows, L("No documents expiring in the next 30 days.", "Nenhum documento vence nos próximos 30 dias.")));
+  h += pair(box("&#128203; " + L("No driver check for 7+ days", "Sem inspeção do motorista há 7+ dias"), s.missed.length, missRows, L("Every vehicle was checked this week.", "Todas as viaturas foram inspecionadas esta semana.")), "");
   // work recorded – full width table, like the page
   const th = function (x, right, cls) { return '<th class="' + (cls || "") + '" style="text-align:' + (right ? "right" : "left") + ";font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:" + C.muted + ";font-weight:700;padding:8px 8px;background:#f8fafc;border-bottom:1px solid " + C.line + '">' + x + "</th>"; };
-  const td = function (x, right, cls, bold) { return '<td class="' + (cls || "") + '" style="padding:8px 8px;border-bottom:1px solid ' + C.row + ";vertical-align:top;text-align:" + (right ? "right" : "left") + (bold ? ";font-weight:700" : "") + '">' + x + "</td>"; };
+  const td = function (x, right, cls, bold) { return '<td class="' + (cls || "") + '" style="padding:8px 8px;' + (bold || cls ? "white-space:nowrap;" : "") + 'border-bottom:1px solid ' + C.row + ";vertical-align:top;text-align:" + (right ? "right" : "left") + (bold ? ";font-weight:700" : "") + '">' + x + "</td>"; };
   h += '<div style="margin-top:16px">' + card(h2(L("Work recorded – last 7 days", "Trabalhos registados – últimos 7 dias"), 0) + (s.work.length
     ? '<table cellpadding="0" cellspacing="0" width="100%" style="border-collapse:collapse;font-size:14px"><tr>' + th(L("Date", "Data"), false, "wk-hide") + th(L("Matrícula", "Matrícula")) + th(L("Type", "Tipo"), false, "wk-hide") + th(L("Work", "Trabalho")) + th("Total (" + cur + ")", true) + "</tr>" +
       s.work.map(function (w) {
