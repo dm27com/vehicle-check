@@ -1317,6 +1317,8 @@ function sendDailyGroupTo_(groupName, to, cc, lang) {
     body: "This email needs HTML to display. Open the controller page: " + CONTROLLER_PAGE_URL });
   console.log("SENT " + g.name + " (" + d.fleetSize + " vehicles) → " + to + (cc ? " cc " + cc : ""));
 }
+/** Preview of the Portuguese version (Nacala & Pemba) – sent to you only. */
+function dailySummaryPreviewPortuguese() { sendDailyGroupTo_("Nacala & Pemba", Session.getEffectiveUser().getEmail(), "", "pt"); }
 function ptMonths_(s) {
   const m = { Jan: "Jan", Feb: "Fev", Mar: "Mar", Apr: "Abr", May: "Mai", Jun: "Jun", Jul: "Jul", Aug: "Ago", Sep: "Set", Oct: "Out", Nov: "Nov", Dec: "Dez" };
   return String(s == null ? "" : s).replace(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b/g, function (x) { return m[x]; });
