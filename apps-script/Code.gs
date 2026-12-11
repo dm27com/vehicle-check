@@ -2805,11 +2805,15 @@ function todayEmailHtml_(ss, t, set, lang) {
       '<td class="tcol" width="50%" style="vertical-align:top;padding-left:8px">' + (b || "") + "</td></tr></table>";
   };
   const tile = function (n, label, kind) {
-    // each box is a cell of one table row: every mail program (Outlook too) makes them the same width and height
-    const k = n ? kind : "", bar = k === "bad" ? C.bad : k === "warn" ? C.warnbar : "#cbd5e1", col = k === "bad" ? C.bad : k === "warn" ? C.warn : C.ink;
-    return '<td class="tile" width="14%" height="70" valign="top" bgcolor="#ffffff" style="width:14%;height:70px;vertical-align:top;background:#ffffff;border:1px solid ' + C.line +
-      ";border-left:5px solid " + bar + ';border-radius:14px;padding:12px 10px;' + F + '">' +
-      '<div style="font-size:28px;line-height:32px;font-weight:700;color:' + col + '">' + n + '</div><div style="font-size:12px;line-height:16px;color:' + C.muted + ';margin-top:2px">' + label + "</div></td>";
+    // headline boxes: solid red = problem, amber = needs attention, green = all clear, white = plain count.
+    // Each box is a cell of one table row, so every mail program (Outlook too) makes them the same size.
+    const st = kind === "" ? "info" : n ? kind : "good";
+    const sty = { bad: ["#c62828", "#c62828", "#ffffff", "#ffffff"], warn: ["#f59e0b", "#f59e0b", "#1f1300", "#3b2500"],
+      good: ["#e8f5ec", "#9fd3b0", "#15803d", "#166534"], info: ["#ffffff", "#cbd5e1", C.navy, "#334155"] }[st];
+    return '<td class="tile" width="14%" height="78" valign="top" bgcolor="' + sty[0] + '" style="width:14%;height:78px;vertical-align:top;background:' + sty[0] + ";border:1px solid " + sty[1] +
+      ';border-radius:12px;padding:12px 12px 10px;' + F + '">' +
+      '<div style="font-size:34px;line-height:38px;font-weight:800;color:' + sty[2] + '">' + (st === "good" ? "&#10003;&nbsp;0" : n) + "</div>" +
+      '<div style="font-size:13px;line-height:17px;font-weight:600;color:' + sty[3] + ';margin-top:4px">' + label + "</div></td>";
   };
 
   // --- sections
@@ -2836,14 +2840,15 @@ function todayEmailHtml_(ss, t, set, lang) {
     '<td style="width:60px;vertical-align:middle"><img src="https://dm27.com/fleet/app/icons/dm27fleet-header.png" alt="DM27 Fleet" height="42" style="height:42px;border-radius:8px;display:block"></td>' +
     '<td style="vertical-align:middle;padding-left:12px;' + F + '"><div style="color:#fff;font-weight:800;font-size:17px">Fleet Controller</div>' +
     '<div style="color:#cbd5e1;font-size:12px">DM27 Fleet · ' + (t.scope ? e(t.scope) : L("all groups", "todos os grupos")) + " · " + D(t.day) + "</div></td>" +
-    '<td style="vertical-align:middle;text-align:right"><a href="' + CONTROLLER_PAGE_URL + '#today" style="display:inline-block;background:' + C.gold + ";color:" + C.navy + ';font-weight:700;font-size:15px;text-decoration:none;padding:8px 16px;border-radius:999px;' + F + '">' + L("Today", "Hoje") + "</a></td>" +
+    '<td style="vertical-align:middle" align="right"><table cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="' + C.gold + '" style="background:' + C.gold + ';border-radius:999px;padding:9px 18px">' +
+    '<a href="' + CONTROLLER_PAGE_URL + '#today" style="color:' + C.navy + ';font-weight:800;font-size:15px;text-decoration:none;' + F + '">' + L("Open Today", "Abrir Hoje") + "</a></td></tr></table></td>" +
     "</tr></table></td></tr></table>" +
     '<div style="max-width:1100px;margin:0 auto;padding:18px 16px 24px">';
   // tiles
   h += '<table cellpadding="0" cellspacing="8" border="0" width="100%" class="tiles" style="table-layout:fixed;border-collapse:separate;border-spacing:8px;margin:-8px 0 0"><tr>' +
     tile(s.act.length, L("vehicles", "viaturas"), "") + tile(s.off.length, L("off the road", "fora de serviço"), "bad") + tile(s.nFaults, L("open faults", "avarias em aberto"), "warn") +
-    tile(s.overdue, L("services overdue", "revisões atrasadas"), "bad") + tile(s.svc.length - s.overdue, L("services due soon", "revisões para breve"), "") +
-    tile(s.docs.filter(function (x) { return x.e.days < 0; }).length, L("documents expired", "documentos vencidos"), "bad") + tile(s.missed.length, L("no check for 7+ days", "sem inspeção há 7+ dias"), "warn") + "</tr></table>";
+    tile(s.overdue, L("service overdue", "revisão atrasada"), "bad") + tile(s.svc.length - s.overdue, L("service due soon", "revisão em breve"), "warn") +
+    tile(s.docs.filter(function (x) { return x.e.days < 0; }).length, L("docs expired", "docs vencidos"), "bad") + tile(s.missed.length, L("no check 7+ days", "sem inspeção 7+ dias"), "warn") + "</tr></table>";
   // two columns of cards, in the page's order
   h += pair(box("⛔ " + L("Off the road", "Fora de serviço"), s.off.length, offRows, L("Every vehicle is operational.", "Todas as viaturas estão operacionais.")),
             box("⚠ " + L("Vehicles with faults", "Viaturas com avarias"), s.fregs.length, faultRows, L("No open faults.", "Sem avarias em aberto.")));
