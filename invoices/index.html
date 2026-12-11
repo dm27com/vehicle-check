@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#011439">
+<meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="DM27 Facturas">
+<title>DM27 Fleet – Invoices</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="../icons/icon-192.png">
+<link rel="apple-touch-icon" href="../icons/icon-180.png">
+<link rel="stylesheet" href="../style.css?v=20261211i">
+<link rel="stylesheet" href="invoices.css?v=20261211i">
+</head>
+<body>
+<header class="top">
+  <button id="backBtn" class="back hidden" aria-label="Back">‹</button>
+  <div class="brand"><strong id="hdrTitle">DM27 Fleet</strong><span id="hdrSub">Invoices</span></div>
+  <button id="lockBtn" class="lang hidden" title="Lock">🔒</button>
+  <button id="langBtn" class="lang">EN</button>
+</header>
+<main id="view"></main>
+<input id="camIn" type="file" accept="image/*" capture="environment" class="hidden">
+<input id="fileIn" type="file" accept="image/*,application/pdf" multiple class="hidden">
+<div id="toast" class="toast hidden"></div>
+<script src="../config.js?v=20261211i"></script>
+<script src="invoices.js?v=20261211i"></script>
+</body>
+</html>

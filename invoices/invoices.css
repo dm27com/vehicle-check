@@ -1,0 +1,57 @@
+/* DM27 Fleet – invoice app (on top of ../style.css) */
+main#view{max-width:680px;margin:0 auto;padding:12px 12px calc(40px + env(safe-area-inset-bottom))}
+.small{font-size:13px}.muted{color:var(--muted)}
+.err{background:var(--badbg);color:var(--bad);border-radius:12px;padding:10px 12px;font-weight:600;margin:0 0 10px}
+.wrn{background:var(--warnbg);color:var(--warn);border-radius:12px;padding:10px 12px;font-weight:600;margin:0 0 10px}
+.okm{background:var(--okbg);color:var(--ok);border-radius:12px;padding:10px 12px;font-weight:600;margin:0 0 10px}
+.load{text-align:center;color:var(--muted);padding:30px}
+.btn.wide{display:block;width:100%;margin-top:10px}.btn.big{padding:16px;font-size:18px}.btn.sm{padding:7px 12px;font-size:13px}
+.btn.okbtn{background:var(--ok)}
+input,select,textarea{width:100%;font:inherit;font-size:16px;padding:10px 12px;border:1.5px solid var(--line);border-radius:10px;background:#fff;color:var(--ink);margin-top:4px}
+label{display:block;font-size:13px;font-weight:600;color:var(--muted);margin-top:10px}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.g3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+/* PIN */
+.pincard{text-align:center;padding:26px 18px}.pincard h3{margin:6px 0 4px;font-size:22px}.pinico{font-size:44px}
+#pin{font-size:30px;letter-spacing:.5em;text-align:center;max-width:240px;margin:14px auto 0;display:block}
+/* home */
+.scanbtn{display:flex;align-items:center;gap:14px;width:100%;text-align:left;background:var(--navy);color:#fff;border:0;border-radius:18px;padding:20px 18px;font:inherit;cursor:pointer;margin-bottom:10px}
+.scanbtn.sec{background:#fff;color:var(--ink);border:1px solid var(--line)}
+.scanbtn .ico{font-size:34px}.scanbtn b{font-size:19px;display:block}.scanbtn span.s{font-size:13px;opacity:.8}
+.hist{display:grid;grid-template-columns:1fr auto;gap:2px 10px;padding:10px 0;border-bottom:1px solid #eef2f7;font-size:14px}
+.hist:last-child{border-bottom:0}.hist .r{text-align:right;white-space:nowrap}
+/* pages */
+.thumbs{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px}
+.thumb{position:relative;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#f8fafc;aspect-ratio:3/4;display:flex;align-items:center;justify-content:center;font-size:13px;color:var(--muted)}
+.thumb img{width:100%;height:100%;object-fit:cover}
+.thumb .x{position:absolute;top:4px;right:4px;width:30px;height:30px;border:0;border-radius:999px;background:rgba(15,23,42,.75);color:#fff;font-size:18px;cursor:pointer}
+.thumb .pg{position:absolute;left:6px;bottom:4px;background:rgba(255,255,255,.9);border-radius:999px;padding:1px 8px;font-weight:700;color:var(--ink)}
+.spin{width:44px;height:44px;border:4px solid #e2e8f0;border-top-color:var(--navy);border-radius:50%;margin:10px auto 14px;animation:sp 1s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+/* review */
+.hdrcard .sup{font-size:20px;font-weight:800}
+.sum{display:flex;justify-content:space-between;gap:10px;margin-top:10px;font-size:15px}
+.sum b{font-size:18px}
+.ask{border:2px solid #f59e0b;background:#fffbeb}
+.ask h3,.vcard h3{margin:0 0 6px;font-size:16px}
+.ln{padding:10px 0;border-bottom:1px solid #eef2f7}
+.ln:last-child{border-bottom:0}
+.ln .top1{display:flex;gap:10px;justify-content:space-between;align-items:flex-start}
+.ln .d{font-weight:600}
+.ln .amt{font-weight:800;white-space:nowrap}
+.ln .meta{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px}
+.kind{border:0;border-radius:999px;padding:4px 11px;font:inherit;font-size:12px;font-weight:800;cursor:pointer}
+.kind.part{background:#e0ecff;color:#1d4ed8}.kind.labour{background:#f3e8ff;color:#7c3aed}.kind.other{background:#eef2f7;color:#475569}
+.why{font-size:12px;color:var(--muted)}
+.ln select{margin-top:8px}
+.ln select.mv{width:auto;max-width:150px;margin:0;padding:5px 26px 5px 10px;font-size:13px;border-radius:999px;background-color:#eef2f7;border-color:#eef2f7;color:var(--navy);font-weight:700}
+.vcard{border-left:6px solid var(--navy)}
+.vcard .vh{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.vcard .vh b{font-size:20px}
+.vcard .tot{font-weight:800;font-size:17px;white-space:nowrap}
+.flag{background:var(--badbg);color:var(--bad);border-radius:10px;padding:8px 10px;margin-top:8px;font-size:14px;font-weight:600}
+.link{background:#f8fafc;border:1px solid var(--line);border-radius:12px;padding:10px;margin-top:10px}
+.link label{display:flex;gap:10px;align-items:flex-start;margin:6px 0 0;color:var(--ink);font-weight:500;font-size:14px}
+.link input{width:auto;margin:3px 0 0}
+.who{font-size:13px;color:var(--muted);text-align:center;margin:8px 0}
+.savebar{position:sticky;bottom:0;background:linear-gradient(transparent,var(--bg) 30%);padding:16px 0 calc(8px + env(safe-area-inset-bottom))}

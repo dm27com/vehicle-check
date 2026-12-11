@@ -39,6 +39,11 @@ function doGet(e) {
     try { const o = workshopData_(ss), t = JSON.stringify(o); cachePut_(wk, t); o.me = { name: w.name }; return json_(o); }
     catch (err) { return json_({ ok: false, error: String(err) }); }
   }
+  if (p.action === "ifleet") {   // the invoice app: personal link key + PIN every time
+    const ss = SpreadsheetApp.getActiveSpreadsheet(), u = invUserFor_(ss, p.ikey, p.pin);
+    if (!u.ok) return json_(u);
+    try { return json_(invoiceAppData_(ss, u)); } catch (err) { return json_({ ok: false, error: String(err) }); }
+  }
   if (p.action === "fleet") {   // the controller page – reports how long the server took (ms) so speed can be checked
     const t0 = Date.now(), key = readyKey_("fl", p.ckey), hit = cacheGet_(key);
     if (hit) return jsonText_(hit.replace(/\}$/, ',"ms":' + (Date.now() - t0) + ',"ready":true}'));
@@ -117,6 +122,13 @@ function doPostMain_(e) {
     if (!w.ok) return json_(w);
     const lk = LockService.getScriptLock(); lk.waitLock(30000);
     try { return json_(saveWorkshop_(ss, body, w)); } catch (err) { return json_({ ok: false, error: String(err) }); } finally { lk.releaseLock(); }
+  }
+  if (body.kind === "iread" || body.kind === "isave") {   // the invoice app
+    const ss = SpreadsheetApp.getActiveSpreadsheet(), u = invUserFor_(ss, body.ikey, body.pin);
+    if (!u.ok) return json_(u);
+    if (body.kind === "iread") { try { return json_(readInvoice_(ss, body, u)); } catch (err) { return json_({ ok: false, error: String(err) }); } }
+    const lk = LockService.getScriptLock(); lk.waitLock(30000);
+    try { return json_(saveInvoice_(ss, body, u)); } catch (err) { return json_({ ok: false, error: String(err) }); } finally { lk.releaseLock(); }
   }
   if (body.kind === "checkedit") {   // controller page: correct a driver checklist and add notes
     const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -570,6 +582,8 @@ function onOpen() {
     .addItem("Preview today's daily emails (sent to you)", "dailySummaryPreview")
     .addItem("Send a test email", "sendTestEmail")
     .addItem("Preview the Today-screen email (sent to you)", "todayEmailPreview")
+    .addItem("Set up the invoice app (Invoice users tab)", "setupInvoiceApp")
+    .addItem("Preview today's invoice report (sent to you)", "invoiceReportPreview")
     .addSeparator()
     .addItem("Run setup again", "setup")
     .addToUi();
@@ -2912,3 +2926,335 @@ function setupReportColumn() {
   return "Report column added";
 }
 const REPORT_COL_ = "Report", REPORT_DAILY_ = "Daily summary", REPORT_TODAY_ = "Today screen";
+
+
+/* =====================================================================================================
+   INVOICE APP – scan a supplier invoice on a phone, the AI reads it, every line goes onto the right vehicle.
+   Each person has their own link (?k=KEY) + PIN on the "Invoice users" tab, so every scan shows who did it.
+   The AI key lives in Project Settings ▸ Script properties ▸ ANTHROPIC_API_KEY (never in the sheet).
+   ===================================================================================================== */
+const INVUSER_HEADERS = ["Name", "Key", "PIN", "Role", "Sees", "Active", "Link", "Notes"];
+const INVOICE_LOG_HEADERS = ["Received", "Invoice ID", "Supplier", "Invoice no.", "Invoice date", "Currency", "Invoice total", "Tax",
+  "Vehicles", "Work IDs", "Scanned by", "Differences", "Invoice", "Status", "Notes"];
+const INVOICE_APP_URL = "https://dm27.com/fleet/app/invoices/";
+const INV_ROLES = ["Fleet controller", "Depot manager", "Workshop", "Office / accounts"];
+const INV_SETTINGS_ = [
+  ["Invoice report to", "rod@lbhmozambique.com", "Gets the daily invoice report at 18:00 (Maputo): every invoice scanned that day, who scanned it, and any differences found. Several addresses allowed."],
+  ["Invoice costs include tax", "Yes", "Yes = each vehicle's share of the invoice tax (IVA) is added to its costs as 'Other cost'. No = costs are recorded without tax."],
+  ["AI model", "claude-sonnet-5-5", "The AI that reads invoices. Only change if told to."]
+];
+INV_SETTINGS_.forEach(function (r) { if (!DEFAULT_SETTINGS.some(function (d) { return d[0] === r[0]; })) DEFAULT_SETTINGS.push(r); });
+
+/** Creates the Invoice users and Invoices tabs, the settings rows and the 18:00 report (menu: DM27 Fleet ▸ Set up the invoice app). */
+function setupInvoiceApp() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet(), out = [];
+  if (!ss.getSheetByName("Invoice users")) {
+    const sh = newSheet_(ss, "Invoice users", INVUSER_HEADERS, "#7c3aed");
+    sh.getRange(2, 2, 300, 2).setNumberFormat("@");
+    sh.getRange(2, 4, 300, 1).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(INV_ROLES, true).build());
+    sh.getRange(2, 6, 300, 1).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(["Yes", "No"], true).build());
+    const people = [["Rod Morgan", "Fleet controller", "All"]];
+    table_(ss, "Supervisors").rows.forEach(function (r) {
+      if (String(r["Active"]).toLowerCase() !== "yes" || String(r["Receives"]) !== "Own site") return;
+      const g = groups_(ss).filter(function (x) { return x.sites.indexOf(String(r["Site"]).trim().toLowerCase()) >= 0; })[0];
+      people.push([String(r["Name"]).trim(), "Depot manager", g ? g.name : "All"]);
+    });
+    table_(ss, "Workshops").rows.forEach(function (r) { if (String(r["Active"]).toLowerCase() !== "no" && String(r["Name"]).trim()) people.push([String(r["Name"]).trim(), "Workshop", "All"]); });
+    people.push(["Office", "Office / accounts", "All"]);
+    const rows = people.map(function (p) {
+      const key = newKey_(), pin = String(1000 + Math.floor(Math.random() * 9000));
+      return [p[0], key, pin, p[1], p[2], "Yes", INVOICE_APP_URL + "?k=" + key, ""];
+    });
+    sh.getRange(2, 1, rows.length, INVUSER_HEADERS.length).setValues(rows);
+    [200, 110, 70, 140, 140, 60, 400, 260].forEach(function (w, i) { sh.setColumnWidth(i + 1, w); });
+    sh.getRange(1, 2).setNote("Part of the person's own link. Change it to lock that person out.");
+    sh.getRange(1, 3).setNote("4–6 digits, typed every time the app opens. 5 wrong tries locks that link for 15 minutes.");
+    sh.getRange(1, 5).setNote("All = every vehicle. Or a group name from the Groups tab (e.g. Maputo) = only that group's vehicles.");
+    sh.getRange(1, 7).setNote("Send this link to the person (WhatsApp). Tell them the PIN separately, e.g. by phone.");
+    out.push("Invoice users tab created with " + rows.length + " people");
+  }
+  if (!ss.getSheetByName("Invoices")) { newSheet_(ss, "Invoices", INVOICE_LOG_HEADERS, "#7c3aed"); out.push("Invoices tab created"); }
+  const st = ss.getSheetByName("Settings"), have = st.getRange(1, 1, st.getLastRow(), 1).getValues().map(function (r) { return String(r[0]).trim(); });
+  INV_SETTINGS_.forEach(function (r) { if (have.indexOf(r[0]) < 0) { st.appendRow(r); out.push("setting added: " + r[0]); } });
+  if (!ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === "sendInvoiceReport"; })) {
+    ScriptApp.newTrigger("sendInvoiceReport").timeBased().everyDays(1).atHour(18).inTimezone("Africa/Maputo").create();
+    out.push("18:00 invoice report scheduled");
+  }
+  out.push(aiKey_() ? "AI key is set" : "AI key NOT set yet – Project Settings ▸ Script properties ▸ ANTHROPIC_API_KEY");
+  return out.join(" · ");
+}
+
+function aiKey_() { return String(PropertiesService.getScriptProperties().getProperty("ANTHROPIC_API_KEY") || "").trim(); }
+
+function invUserFor_(ss, key, pin) {
+  key = String(key || "").trim(); pin = String(pin || "").trim();
+  if (!key) return { ok: false, error: "no link" };
+  const cache = CacheService.getScriptCache(), ck = "invfail:" + key, fails = Number(cache.get(ck)) || 0;
+  if (fails >= WS_MAX_TRIES_) return { ok: false, error: "locked", locked: true };
+  const hit = ss.getSheetByName("Invoice users") ? table_(ss, "Invoice users").rows.filter(function (r) { return String(r["Key"]).trim() === key; })[0] : null;
+  if (!hit || String(hit["Active"]).trim().toLowerCase() === "no") return { ok: false, error: "This link is not active", badLink: true };
+  if (!pin || String(hit["PIN"]).trim() !== pin) {
+    cache.put(ck, String(fails + 1), WS_LOCK_SECS_);
+    return { ok: false, error: "wrong PIN", badPin: true, triesLeft: Math.max(0, WS_MAX_TRIES_ - fails - 1) };
+  }
+  if (fails) cache.remove(ck);
+  const sees = String(hit["Sees"] || "").trim(), gs = groups_(ss);
+  let login = { name: String(hit["Name"]).trim(), all: true, groups: gs.map(function (g) { return g.name; }), sites: [] };
+  if (sees && !/^all/i.test(sees)) {
+    const names = sees.split(",").map(function (s) { return s.trim().toLowerCase(); }), mine = gs.filter(function (g) { return names.indexOf(g.name.toLowerCase()) >= 0; });
+    login = { name: login.name, all: false, groups: mine.map(function (g) { return g.name; }), sites: [].concat.apply([], mine.map(function (g) { return g.sites; })) };
+  }
+  return { ok: true, name: login.name, role: String(hit["Role"] || ""), login: login };
+}
+
+/** What the invoice app needs: the vehicles this person can see, their open faults and the work recorded in the last 60 days (with parts). */
+function invoiceAppData_(ss, u) {
+  const fs = fleetState_(ss), d60 = addDays_(new Date(), -60);
+  const vis = Object.keys(fs.byReg).map(function (k) { return fs.byReg[k]; }).filter(function (v) { return v.active !== false && canSee_(u.login, v.site); });
+  const by = {};
+  vis.forEach(function (v) { by[normReg_(v.reg)] = { reg: v.reg, make: v.make, site: v.site, km: v.latestKm || "", faults: [], recent: [] }; });
+  table_(ss, "Defects").rows.forEach(function (d) {
+    const x = by[normReg_(d["Matrícula"])]; if (!x || /^closed$/i.test(String(d["Status"] || "").trim())) return;
+    x.faults.push({ item: String(d["Item"] || ""), problem: String(d["Problem"] || "").slice(0, 160), status: String(d["Status"] || "Open") });
+  });
+  const parts = {};
+  if (ss.getSheetByName("Parts Used")) table_(ss, "Parts Used").rows.forEach(function (p) { const id = String(p["Work ID"]); (parts[id] = parts[id] || []).push({ part: String(p["Part"] || ""), qty: num_(p["Qty"]) || 1, line: num_(p["Line cost"]) }); });
+  if (ss.getSheetByName("Work Log")) table_(ss, "Work Log").rows.forEach(function (w) {
+    const x = by[normReg_(w["Matrícula"])], dt = w["Date"] instanceof Date ? w["Date"] : (w["Received"] instanceof Date ? w["Received"] : null);
+    if (!x || !dt || dt < d60) return;
+    const id = String(w["Work ID"]);
+    x.recent.push({ id: id, date: fmtDate_(dt), iso: Utilities.formatDate(dt, ss.getSpreadsheetTimeZone(), "yyyy-MM-dd"), workshop: String(w["Workshop"] || ""), type: String(w["Type"] || ""),
+      work: String(w["Work done"] || "").slice(0, 300), parts: parts[id] || [], total: num_(w["Total cost"]), invoiceNo: String(w["Invoice no."] || ""),
+      by: String(w["Entered by"] || ""), src: String(w["Source"] || "") });
+  });
+  const vehicles = Object.keys(by).map(function (k) { return by[k]; }).sort(function (a, b) { return a.reg.localeCompare(b.reg); });
+  vehicles.forEach(function (v) { v.recent.sort(function (a, b) { return b.iso.localeCompare(a.iso); }); });
+  const set = settings_(ss);
+  return { ok: true, me: { name: u.name, role: u.role }, vehicles: vehicles, types: WORK_TYPES, currency: set["Currency"] || "MZN",
+    aiReady: !!aiKey_(), mine: invoiceHistory_(ss, u.name), builtAt: new Date().toISOString() };
+}
+
+/** The last 15 invoices this person scanned (shown in the app). */
+function invoiceHistory_(ss, name) {
+  if (!ss.getSheetByName("Invoices")) return [];
+  return table_(ss, "Invoices").rows.filter(function (r) { return String(r["Scanned by"]).trim() === name; }).slice(-15).reverse().map(function (r) {
+    return { received: r["Received"] instanceof Date ? fmtDate_(r["Received"]) : String(r["Received"] || ""), supplier: String(r["Supplier"] || ""), no: String(r["Invoice no."] || ""),
+      total: num_(r["Invoice total"]), vehicles: String(r["Vehicles"] || ""), status: String(r["Status"] || ""), diffs: String(r["Differences"] || "") ? 1 : 0 };
+  });
+}
+
+/** POST kind "iread": keep the pages in Drive, ask the AI to read them, tidy the answer. */
+function readInvoice_(ss, body, u) {
+  const key = aiKey_();
+  if (!key) return { ok: false, error: "The AI reading is not switched on yet – the fleet controller needs to add the AI key.", noKey: true };
+  const pages = (body.pages || []).filter(function (p) { return p && p.data; }).slice(0, 6);
+  if (!pages.length) return { ok: false, error: "no pages" };
+  // 1. keep the pages (Drive ▸ Vehicle Invoices ▸ _Scanned ▸ <scan id>)
+  const root = folderByName_(INVOICE_FOLDER_NAME, "INVOICE_FOLDER_ID");
+  const it = root.getFoldersByName("_Scanned"), inbox = it.hasNext() ? it.next() : root.createFolder("_Scanned");
+  const scanId = "IN-" + Utilities.formatDate(new Date(), "Africa/Maputo", "yyMMdd-HHmmss") + "-" + newKey_().slice(0, 4);
+  const sf = inbox.createFolder(scanId), files = [];
+  pages.forEach(function (p, i) {
+    const mime = /pdf/i.test(p.mime) ? "application/pdf" : (/png/i.test(p.mime) ? "image/png" : "image/jpeg");
+    files.push(sf.createFile(Utilities.newBlob(Utilities.base64Decode(p.data), mime, "page " + (i + 1) + (mime === "application/pdf" ? ".pdf" : mime === "image/png" ? ".png" : ".jpg"))));
+  });
+  // 2. what the AI is told about the fleet
+  const app = invoiceAppData_(ss, u);
+  const fleetTxt = app.vehicles.map(function (v) {
+    return v.reg + " | " + v.make + " | " + v.site + (v.faults.length ? " | open faults: " + v.faults.slice(0, 8).map(function (f) { return f.item + " – " + f.problem.slice(0, 60); }).join("; ") : "") +
+      (v.recent.length ? " | recent work: " + v.recent.slice(0, 4).map(function (w) { return w.date + " " + w.workshop + ": " + w.work.slice(0, 80) + (w.parts.length ? " [" + w.parts.map(function (p) { return p.qty + "× " + p.part; }).join(", ") + "]" : "") + (w.total ? "" : " (no cost yet)"); }).join("; ") : "");
+  }).join("\n");
+  const sys = "You read vehicle workshop and parts invoices for a vehicle fleet in Mozambique (documents are usually in Portuguese, amounts usually in MZN/Meticais). " +
+    "Return ONLY one JSON object, no other text. Read every line item. Never invent lines or amounts: if a value cannot be read, use null.";
+  const prompt = "The fleet's vehicles (registration | make | depot | open faults | recent work):\n" + fleetTxt + "\n\n" +
+    "Read this invoice (" + pages.length + " page" + (pages.length > 1 ? "s" : "") + ") and return JSON exactly like this:\n" +
+    '{"supplier":"","invoice_number":"","invoice_date":"YYYY-MM-DD","currency":"MZN","subtotal":0,"tax":0,"total":0,' +
+    '"document_regs":["registrations printed anywhere on the invoice"],"km":null,' +
+    '"lines":[{"description":"as printed","part_number":null,"qty":1,"unit_price":0,"line_total":0,"kind":"part|labour|other",' +
+    '"reg":"registration from the list above, or null","reg_source":"on_line|on_invoice|matched_work|none","confidence":0.0,"why":"short reason"}],' +
+    '"work_summary":{"<reg>":"one short English line saying what was done on that vehicle"},"notes":"anything odd, in English"}\n' +
+    "Rules: kind = part for parts/materials/oil/tyres/fluids, labour for mão de obra/labour/service hours, other for anything else (transport, towing, sundries, discount lines). " +
+    "Amounts are numbers without thousands separators (Portuguese invoices use 1.234,56 – convert to 1234.56). line_total excludes tax when the invoice shows tax separately. " +
+    "reg: only a registration from the list above (registrations look like ABC 123 MC; ignore spacing and dashes). Use on_line when the line itself names it, on_invoice when the invoice names one vehicle for all lines, " +
+    "matched_work when you chose it because it matches an open fault or recent work, none (reg null) when you cannot tell. confidence: 0.9+ only when the registration is printed; matched_work at most 0.6. " +
+    "If several vehicles are on one invoice, give each line its own vehicle.";
+  const content = pages.map(function (p) {
+    return /pdf/i.test(p.mime) ? { type: "document", source: { type: "base64", media_type: "application/pdf", data: p.data } }
+      : { type: "image", source: { type: "base64", media_type: /png/i.test(p.mime) ? "image/png" : "image/jpeg", data: p.data } };
+  });
+  content.push({ type: "text", text: prompt });
+  const model = String(settings_(ss)["AI model"] || "claude-sonnet-5-5").trim();
+  let res, txt;
+  try {
+    res = UrlFetchApp.fetch("https://api.anthropic.com/v1/messages", { method: "post", contentType: "application/json", muteHttpExceptions: true,
+      headers: { "x-api-key": key, "anthropic-version": "2023-06-01" },
+      payload: JSON.stringify({ model: model, max_tokens: 6000, system: sys, messages: [{ role: "user", content: content }] }) });
+    txt = res.getContentText();
+  } catch (err) { return { ok: false, error: "Could not reach the AI: " + err }; }
+  if (res.getResponseCode() !== 200) {
+    console.error("AI " + res.getResponseCode() + ": " + txt.slice(0, 500));
+    return { ok: false, error: "The AI could not read it (" + res.getResponseCode() + ")" + (res.getResponseCode() === 401 ? " – the AI key is wrong" : res.getResponseCode() === 529 || res.getResponseCode() === 429 ? " – busy, try again in a minute" : "") };
+  }
+  let inv;
+  try {
+    const j = JSON.parse(txt), t = (j.content || []).filter(function (c) { return c.type === "text"; }).map(function (c) { return c.text; }).join("");
+    inv = JSON.parse(t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1));
+  } catch (err) { console.error("AI answer not JSON: " + String(txt).slice(0, 800)); return { ok: false, error: "The AI answer could not be understood – try a clearer photo." }; }
+  return tidyInvoice_(ss, inv, app, { scanId: scanId, folderId: sf.getId(), pages: files.length });
+}
+
+/** Cleans the AI answer: registrations checked against the fleet, numbers made numbers, duplicate invoices found. */
+function tidyInvoice_(ss, inv, app, file) {
+  const known = {}; app.vehicles.forEach(function (v) { known[normReg_(v.reg)] = v.reg; });
+  const fix = function (r) {
+    const n = normReg_(r || ""); if (!n) return null;
+    if (known[n]) return known[n];
+    const close = Object.keys(known).filter(function (k) { return k.length === n.length && k.split("").filter(function (c, i) { return c !== n[i]; }).length === 1; });
+    return close.length === 1 ? known[close[0]] : null;   // one letter misread (O/0, I/1)
+  };
+  const N = function (x) { if (x === null || x === undefined || x === "") return null; const v = Number(String(x).replace(/[^\d.\-]/g, "")); return isNaN(v) ? null : v; };
+  const docRegs = (inv.document_regs || []).map(fix).filter(String);
+  const lines = (inv.lines || []).map(function (l, i) {
+    let qty = N(l.qty) || 1, unit = N(l.unit_price), tot = N(l.line_total);
+    if (tot === null && unit !== null) tot = Math.round(unit * qty * 100) / 100;
+    if (unit === null && tot !== null) unit = Math.round(tot / qty * 100) / 100;
+    let reg = fix(l.reg), src = String(l.reg_source || "none"), conf = Number(l.confidence) || 0;
+    if (!reg && docRegs.length === 1) { reg = docRegs[0]; src = "on_invoice"; conf = Math.max(conf, 0.85); }
+    if (l.reg && !reg) { src = "none"; conf = 0; }
+    const kind = /labou?r|m[ãa]o/i.test(l.kind) ? "labour" : /part/i.test(l.kind) ? "part" : "other";
+    return { n: i + 1, desc: String(l.description || "").trim(), partNo: l.part_number ? String(l.part_number) : "", qty: qty, unit: unit, total: tot, kind: kind,
+      reg: reg, src: src, conf: conf, sure: !!reg && conf >= 0.75 && src !== "matched_work", why: String(l.why || "") };
+  });
+  const sum = lines.reduce(function (t, l) { return t + (l.total || 0); }, 0);
+  const out = { ok: true, scanId: file.scanId, folderId: file.folderId, pages: file.pages,
+    inv: { supplier: String(inv.supplier || "").trim(), number: String(inv.invoice_number || "").trim(), date: /^\d{4}-\d\d-\d\d$/.test(inv.invoice_date || "") ? inv.invoice_date : "",
+      currency: String(inv.currency || app.currency || "").trim() || app.currency, subtotal: N(inv.subtotal), tax: N(inv.tax) || 0, total: N(inv.total), km: N(inv.km),
+      docRegs: docRegs, notes: String(inv.notes || ""), linesSum: Math.round(sum * 100) / 100 },
+    summary: inv.work_summary || {}, lines: lines, dup: null };
+  out.dup = invoiceDuplicate_(ss, out.inv.supplier, out.inv.number);
+  return out;
+}
+
+function invoiceDuplicate_(ss, supplier, number) {
+  const n = String(number || "").replace(/[^a-z0-9]/gi, "").toLowerCase(); if (!n) return null;
+  const sup = String(supplier || "").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 6);
+  if (ss.getSheetByName("Invoices")) {
+    const hit = table_(ss, "Invoices").rows.filter(function (r) {
+      return String(r["Status"]) !== "Removed" && String(r["Invoice no."]).replace(/[^a-z0-9]/gi, "").toLowerCase() === n &&
+        (!sup || String(r["Supplier"]).toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 6) === sup);
+    })[0];
+    if (hit) return { by: String(hit["Scanned by"]), on: hit["Received"] instanceof Date ? fmtDate_(hit["Received"]) : "", vehicles: String(hit["Vehicles"] || "") };
+  }
+  return null;
+}
+
+/** POST kind "isave": one record per vehicle (or the costs added to the job already recorded), the Invoices log row, files tidied. */
+function saveInvoice_(ss, body, u) {
+  const inv = body.inv || {}, groups = (body.groups || []).filter(function (g) { return g.reg && (g.lines || []).length; });
+  if (!groups.length) return { ok: false, error: "nothing to save" };
+  const dup = invoiceDuplicate_(ss, inv.supplier, inv.number);
+  if (dup) return { ok: false, error: "This invoice was already scanned by " + dup.by + " on " + dup.on + ".", dup: dup };
+  const fs = fleetState_(ss), set = settings_(ss), withTax = !/^no/i.test(String(set["Invoice costs include tax"] || "Yes"));
+  for (let i = 0; i < groups.length; i++) {
+    const v = fs.byReg[normReg_(groups[i].reg)];
+    if (!v) return { ok: false, error: "unknown vehicle " + groups[i].reg };
+    if (!canSee_(u.login, v.site)) return { ok: false, error: groups[i].reg + " is not one of your vehicles" };
+  }
+  // files: _Scanned/<id> → <reg>/<date reg inv no> (one vehicle) or _Invoices/<supplier no> (several)
+  let link = "", folder = null;
+  try {
+    folder = DriveApp.getFolderById(String(body.folderId));
+    const root = folderByName_(INVOICE_FOLDER_NAME, "INVOICE_FOLDER_ID");
+    const label = (inv.date || "") + " " + (inv.supplier || "Supplier").slice(0, 30) + (inv.number ? " inv " + inv.number : "");
+    const dest = groups.length === 1 ? (function () { const r = prettyReg_(groups[0].reg), it = root.getFoldersByName(r); return it.hasNext() ? it.next() : root.createFolder(r); })()
+      : (function () { const it = root.getFoldersByName("_Invoices"); return it.hasNext() ? it.next() : root.createFolder("_Invoices"); })();
+    folder.setName(label.trim() + (groups.length > 1 ? " – " + groups.map(function (g) { return prettyReg_(g.reg); }).join(", ") : " " + prettyReg_(groups[0].reg)));
+    folder.moveTo(dest);
+    const fl = folder.getFiles(), list = []; while (fl.hasNext()) list.push(fl.next());
+    link = list.length === 1 ? list[0].getUrl() : folder.getUrl();
+  } catch (err) { console.warn("invoice files: " + err); }
+  const linkF = link ? '=HYPERLINK("' + link + '","View invoice")' : "";
+  const who = u.name + " (invoice app)", wl = getFleetSheet_(ss, "Work Log", WORK_HEADERS), done = [], workIds = [];
+  const lineSum = groups.reduce(function (t, g) { return t + g.lines.reduce(function (s, l) { return s + (Number(l.total) || 0); }, 0); }, 0);
+  const tax = withTax ? (Number(inv.tax) || 0) : 0;
+  groups.forEach(function (g, gi) {
+    const reg = prettyReg_(g.reg), lines = g.lines;
+    const parts = lines.filter(function (l) { return l.kind === "part"; }).map(function (l) {
+      const q = Number(l.qty) || 1, tot = Number(l.total) || 0; return { part: String(l.desc || "").slice(0, 150), partNo: l.partNo || "", qty: q, unit: Math.round(tot / q * 100) / 100 };
+    });
+    const labour = lines.filter(function (l) { return l.kind === "labour"; }).reduce(function (t, l) { return t + (Number(l.total) || 0); }, 0);
+    let other = lines.filter(function (l) { return l.kind === "other"; }).reduce(function (t, l) { return t + (Number(l.total) || 0); }, 0);
+    const own = lines.reduce(function (t, l) { return t + (Number(l.total) || 0); }, 0);
+    const taxShare = tax && lineSum ? Math.round(tax * own / lineSum * 100) / 100 : 0;
+    other += taxShare;
+    const partsCost = parts.reduce(function (t, p) { return t + p.qty * p.unit; }, 0), total = Math.round((partsCost + labour + other) * 100) / 100;
+    const note = "Invoice " + (inv.supplier || "") + (inv.number ? " no. " + inv.number : "") + " scanned by " + u.name + (taxShare ? " · includes tax share " + taxShare : "") +
+      (g.split ? " · part of a shared line" : "");
+    const r = g.linkTo ? findRow_(wl, String(g.linkTo)) : 0;
+    if (r) {   // the workshop/controller already recorded the job without costs – fill them in
+      const cur = readRow_(wl, r), ps = getFleetSheet_(ss, "Parts Used", PARTS_HEADERS);
+      // the parts the workshop typed without prices are replaced by the invoice's priced lines (kept in Notes for the record)
+      if (parts.length && ps.getLastRow() > 1) {
+        const ph = headers_(ps), iw = ph.indexOf("Work ID"), ic = ph.indexOf("Line cost"), iu = ph.indexOf("Unit cost"), pv = ps.getRange(2, 1, ps.getLastRow() - 1, ph.length).getValues();
+        for (let k = pv.length - 1; k >= 0; k--) if (String(pv[k][iw]) === String(g.linkTo) && !num_(pv[k][ic]) && !num_(pv[k][iu])) ps.deleteRow(k + 2);
+      }
+      const typed = String(cur["Parts"] || "").trim();
+      writeRow_(wl, r, { "Parts cost": partsCost || "", "Labour cost": labour || "", "Other cost": other || "", "Total cost": total || "",
+        "Invoice no.": inv.number || cur["Invoice no."], "Invoice": linkF || cur["Invoice"],
+        "Parts": parts.length ? parts.map(function (p) { return p.qty + " × " + p.part + (p.partNo ? " (" + p.partNo + ")" : ""); }).join("\n") : cur["Parts"],
+        "Notes": (String(cur["Notes"] || "").trim() ? cur["Notes"] + "\n" : "") + "Costs added from " + note + (parts.length && typed ? "\nParts as typed by " + String(cur["Entered by"] || "the workshop") + ": " + typed.replace(/\n/g, ", ") : "") });
+      parts.forEach(function (p) { appendRow_(ps, { "Work ID": g.linkTo, "Date": cur["Date"], "Matrícula": reg, "Site": cur["Site"], "Part": p.part, "Part no.": p.partNo, "Qty": p.qty, "Unit cost": p.unit || "", "Line cost": p.unit ? p.qty * p.unit : "", "Workshop": inv.supplier || cur["Workshop"] }); });
+      workIds.push(String(g.linkTo)); done.push(reg + " " + total + " (added to " + g.linkTo + ")");
+    } else {
+      const id = "IV-" + String(body.scanId || newKey_()).replace(/^IN-/, "") + "-" + (gi + 1);
+      saveWork_(ss, { id: id, parts: parts, row: { "Date": g.date || inv.date || Utilities.formatDate(new Date(), "Africa/Maputo", "yyyy-MM-dd"), "Matrícula": reg,
+        "Type": g.type || "Repair", "Km": g.km || "", "Workshop": inv.supplier || "", "Work done": String(g.work || "").trim() || lines.map(function (l) { return l.desc; }).join(", ").slice(0, 400),
+        "Labour cost": labour, "Other cost": other, "Total cost": total, "Invoice no.": inv.number || "", "Entered by": who, "Source": "Invoice app", "Notes": note } });
+      const rr = findRow_(wl, id); if (rr && linkF) writeRow_(wl, rr, { "Invoice": linkF });
+      workIds.push(id); done.push(reg + " " + total);
+    }
+  });
+  const il = getFleetSheet_(ss, "Invoices", INVOICE_LOG_HEADERS);
+  appendRow_(il, { "Received": new Date(), "Invoice ID": body.scanId || "", "Supplier": inv.supplier || "", "Invoice no.": inv.number || "", "Invoice date": inv.date || "",
+    "Currency": inv.currency || "", "Invoice total": Number(inv.total) || "", "Tax": Number(inv.tax) || "", "Vehicles": groups.map(function (g) { return prettyReg_(g.reg); }).join(", "),
+    "Work IDs": workIds.join(", "), "Scanned by": u.name, "Differences": (body.flags || []).map(String).join("\n"), "Invoice": linkF, "Status": "Saved",
+    "Notes": (body.note ? String(body.note) + "\n" : "") + done.join("\n") });
+  writeFleet_(ss, fleetState_(ss), true);
+  return { ok: true, saved: done, workIds: workIds };
+}
+
+/** 18:00 every day: the invoices scanned today, who scanned them, and the differences – to "Invoice report to". */
+function sendInvoiceReport(previewTo) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet(), set = settings_(ss), tz = "Africa/Maputo";
+  const to = previewTo || String(set["Invoice report to"] || "").split(/[,;\s]+/).filter(function (x) { return /@/.test(x); }).join(",");
+  if (!to || !ss.getSheetByName("Invoices")) return "no invoices tab / nobody to send to";
+  const day = Utilities.formatDate(new Date(), tz, "yyyy-MM-dd");
+  const rows = table_(ss, "Invoices").rows.filter(function (r) { return r["Received"] instanceof Date && Utilities.formatDate(r["Received"], tz, "yyyy-MM-dd") === day; });
+  if (!rows.length && !previewTo) return "no invoices today";
+  const e = esc_, cur = e(set["Currency"] || "MZN"), withD = rows.filter(function (r) { return String(r["Differences"] || "").trim(); });
+  const total = rows.reduce(function (t, r) { return t + (num_(r["Invoice total"]) || 0); }, 0);
+  const F = "font-family:Inter,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;";
+  const link = function (f) { const m = String(f || "").match(/HYPERLINK\("([^"]+)"/); return m ? '<a href="' + m[1] + '" style="color:#011439;font-weight:700">View</a>' : ""; };
+  const tr = function (r, bad) {
+    return '<tr><td style="padding:8px;border-bottom:1px solid #eef1f4;vertical-align:top;white-space:nowrap">' + Utilities.formatDate(r["Received"], tz, "HH:mm") + "</td>" +
+      '<td style="padding:8px;border-bottom:1px solid #eef1f4;vertical-align:top"><b>' + e(r["Scanned by"]) + "</b></td>" +
+      '<td style="padding:8px;border-bottom:1px solid #eef1f4;vertical-align:top">' + e(r["Supplier"]) + (r["Invoice no."] ? "<br><span style=\"color:#64748b;font-size:12px\">no. " + e(r["Invoice no."]) + "</span>" : "") + "</td>" +
+      '<td style="padding:8px;border-bottom:1px solid #eef1f4;vertical-align:top"><b>' + e(r["Vehicles"]) + "</b>" +
+      (bad ? '<div style="color:#c62828;font-size:13px;margin-top:4px">⚠ ' + e(r["Differences"]).replace(/\n/g, "<br>⚠ ") + "</div>" : "") + "</td>" +
+      '<td style="padding:8px;border-bottom:1px solid #eef1f4;vertical-align:top;text-align:right;white-space:nowrap">' + (num_(r["Invoice total"]) ? fmtNum_(num_(r["Invoice total"])) : "") + "</td>" +
+      '<td style="padding:8px;border-bottom:1px solid #eef1f4;vertical-align:top">' + link(r["Invoice"]) + "</td></tr>";
+  };
+  const th = function (x, right) { return '<th style="text-align:' + (right ? "right" : "left") + ';font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#64748b;padding:8px;background:#f8fafc;border-bottom:1px solid #e2e8f0">' + x + "</th>"; };
+  const tbl = function (list, bad) { return '<table cellpadding="0" cellspacing="0" width="100%" style="border-collapse:collapse;font-size:14px;' + F + '"><tr>' + th("Time") + th("Scanned by") + th("Supplier") + th("Vehicles") + th("Total (" + cur + ")", true) + th("") + "</tr>" + list.map(function (r) { return tr(r, bad); }).join("") + "</table>"; };
+  let h = '<div style="' + F + 'color:#0f172a;max-width:900px">' +
+    '<table cellpadding="0" cellspacing="0" width="100%"><tr><td bgcolor="#011439" style="background:#011439;border-bottom:3px solid #f5a623;padding:14px 18px;color:#fff;' + F + '"><b style="font-size:17px">Invoices scanned today</b><br><span style="color:#cbd5e1;font-size:13px">DM27 Fleet · ' + Utilities.formatDate(new Date(), tz, "d MMM yyyy") + "</span></td></tr></table>" +
+    '<p style="font-size:15px;margin:16px 0">' + rows.length + " invoice" + (rows.length === 1 ? "" : "s") + " · " + fmtNum_(total) + " " + cur + " · " +
+    (withD.length ? '<b style="color:#c62828">' + withD.length + " with differences to check</b>" : '<b style="color:#15803d">no differences found</b>') + "</p>";
+  if (withD.length) h += '<h3 style="color:#c62828;font-size:14px;text-transform:uppercase;letter-spacing:.08em;margin:18px 0 6px">⚠ Check these</h3>' + tbl(withD, true);
+  const okRows = rows.filter(function (r) { return withD.indexOf(r) < 0; });
+  if (okRows.length) h += '<h3 style="color:#b7791f;font-size:14px;text-transform:uppercase;letter-spacing:.08em;margin:18px 0 6px">All invoices</h3>' + tbl(okRows, false);
+  h += '<p style="color:#64748b;font-size:12px;margin-top:18px">Every line is on the vehicle\'s work and parts record, marked with who scanned it. To undo a wrong scan, delete its rows in the Work Log and set its Invoices row to Removed.</p></div>';
+  sendMail_({ to: to, subject: (previewTo ? "[Preview] " : "") + "DM27 Fleet – invoices scanned " + Utilities.formatDate(new Date(), tz, "d MMM") + ": " + rows.length + (withD.length ? ", " + withD.length + " with differences" : ""), htmlBody: h, name: "DM27 Fleet" });
+  return "sent to " + to + " (" + rows.length + " invoices)";
+}
+function invoiceReportPreview() { return sendInvoiceReport(Session.getEffectiveUser().getEmail()); }
