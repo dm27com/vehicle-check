@@ -2491,7 +2491,7 @@ function tab5Html_(ss, state, sites, title, year, onlyReg) {
   table_(ss, "Parts Used").rows.forEach(function (p) {
     withParts[String(p["Work ID"])] = 1;
     const q = num_(p["Qty"]), u = num_(p["Unit cost"]);
-    add(p["Matrícula"], { job: String(p["Work ID"]), d: asDate_(p["Date"]), part: String(p["Part"] || ""), detail: [q ? fmtNum_(q) + " ×" : "", p["Part no."], q && q !== 1 && u ? "@ " + fmtNum_(u) : ""].filter(String).join(" "),
+    add(p["Matrícula"], { job: String(p["Work ID"]), d: asDate_(p["Date"]), part: String(p["Part"] || ""), detail: [q ? String(Math.round(q * 100) / 100) + " ×" : "", p["Part no."], q && q !== 1 && u ? "@ " + fmtNum_(u) : ""].filter(String).join(" "),
       where: p["Workshop"], cost: num_(p["Line cost"]), src: "Controller" });
   });
   // 2) parts written on workshop jobs (imported service reports etc.) that have no structured lines
