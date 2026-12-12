@@ -472,7 +472,7 @@ function onEdit(e) { dataChanged_(); }   // someone typed in the Sheet
 function readyKey_(kind, secret) {
   const day = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyyMMdd");   // "days to go" etc. change at midnight
   const h = secret ? Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_1, String(secret))).slice(0, 16) : "all";
-  return kind + ":" + h + ":" + dataVer_() + ":" + day + ":r45";   // r42: bump when report layouts change, so old ready-made copies are not served
+  return kind + ":" + h + ":" + dataVer_() + ":" + day + ":r46";   // r42: bump when report layouts change, so old ready-made copies are not served
 }
 function cachePut_(key, str) {   // a cache value is limited to 100 KB, so long text is stored in pieces
   try {
@@ -2120,6 +2120,7 @@ function pageCss_(landscape) {
     ".n{text-align:right;white-space:nowrap}.c{text-align:center}.b{font-weight:bold}.sm{font-size:7pt;color:#5d6b7a}" +
     ".bad{background:#fdeaea!important;color:#b71c1c;font-weight:bold}.warn{background:#fff4df!important;color:#8a5200;font-weight:bold}" +
     ".ok{color:#1e7e45;font-weight:bold}.no{color:#b71c1c;font-weight:bold}.grey{color:#8a96a3}" +
+    "tr.job td{border-top:2px solid #b9c6d3;background:#fafbfd}tr.pl td{border-top:0;padding-top:1px;padding-bottom:1px;color:#1f2d3a}" +
     ".key{margin-top:6px;font-size:7pt;color:#5d6b7a}.brk{page-break-before:always}" +
     ".svc{font-size:6.8pt;line-height:1.2;white-space:nowrap;padding:2px 3px}.svc .k{font-weight:bold;font-size:7.2pt}.svc .sm{font-size:6.4pt}" +
     "h2{font-size:10pt;color:#0b2a40;margin:10px 0 4px;border-bottom:1px solid #0b2a40}" +
@@ -2489,36 +2490,37 @@ function tab5Html_(ss, state, sites, title, year, onlyReg) {
   const withParts = {};
   table_(ss, "Parts Used").rows.forEach(function (p) {
     withParts[String(p["Work ID"])] = 1;
-    add(p["Matrícula"], { d: asDate_(p["Date"]), part: String(p["Part"] || ""), detail: [p["Qty"] ? p["Qty"] + " ×" : "", p["Part no."]].filter(String).join(" "),
+    const q = num_(p["Qty"]), u = num_(p["Unit cost"]);
+    add(p["Matrícula"], { job: String(p["Work ID"]), d: asDate_(p["Date"]), part: String(p["Part"] || ""), detail: [q ? fmtNum_(q) + " ×" : "", p["Part no."], q && q !== 1 && u ? "@ " + fmtNum_(u) : ""].filter(String).join(" "),
       where: p["Workshop"], cost: num_(p["Line cost"]), src: "Controller" });
   });
   // 2) parts written on workshop jobs (imported service reports etc.) that have no structured lines
   const costed = {};
   table_(ss, "Work Log").rows.forEach(function (w) {
     costed[String(w["Work ID"])] = 1;
-    addJob(w["Matrícula"], { d: asDate_(w["Date"]), type: String(w["Type"] || ""), work: String(w["Work done"] || "").trim(), where: w["Workshop"], km: w["Km"],
+    addJob(w["Matrícula"], { id: String(w["Work ID"]), d: asDate_(w["Date"]), type: String(w["Type"] || ""), work: String(w["Work done"] || "").trim(), where: w["Workshop"], km: w["Km"],
       cost: num_(w["Total cost"]), src: /^SR-/.test(String(w["Work ID"])) ? "Supervisor app" : /^W-/.test(String(w["Work ID"])) ? "Controller" : /^WS-/.test(String(w["Work ID"])) ? "Workshop app" : "Workshop report" });
     if (withParts[String(w["Work ID"])]) return;
     const pc = num_(w["Parts cost"]), jt = pc ? 0 : num_(w["Total cost"]);   // older jobs only have one figure for the whole job
     String(w["Parts"] || "").split("\n").map(function (x) { return x.trim(); }).filter(function (x) { return x && !/^no parts/i.test(x); }).forEach(function (line, i) {
       const m = line.match(/^(.+?)\s+[–-]\s+(.+)$/);
       // the job's parts cost is one figure for all its lines – show it once, on the first line
-      add(w["Matrícula"], { d: asDate_(w["Date"]), part: m ? m[1] : line, detail: m ? m[2] : "", where: w["Workshop"], cost: i === 0 && pc ? pc : null, jobCost: i === 0 && !!pc, costedJob: !!pc, wholeJob: jt ? (i === 0 ? jt : -1) : 0,
+      add(w["Matrícula"], { job: String(w["Work ID"]), d: asDate_(w["Date"]), part: m ? m[1] : line, detail: m ? m[2] : "", where: w["Workshop"], cost: i === 0 && pc ? pc : null, jobCost: i === 0 && !!pc, costedJob: !!pc, wholeJob: jt ? (i === 0 ? jt : -1) : 0,
         src: /^SR-/.test(String(w["Work ID"])) ? "Supervisor app" : "Workshop report" });
     });
   });
   // 3) supervisor-app service reports not yet in the Work Log
   table_(ss, "Service Records").rows.forEach(function (s) {
     if (costed["SR-" + s["Submission ID"]]) return;
-    addJob(s["Matrícula"], { d: asDate_(s["Date"]), type: typeTxt_(s, "Type of work") || "Service", work: "Service report", where: s["Workshop / mechanic"], km: s["Km"], cost: 0, src: "Supervisor app" });
+    addJob(s["Matrícula"], { id: "SR-" + s["Submission ID"], d: asDate_(s["Date"]), type: typeTxt_(s, "Type of work") || "Service", work: "Service report", where: s["Workshop / mechanic"], km: s["Km"], cost: 0, src: "Supervisor app" });
     Object.keys(s).forEach(function (k) {
       if (!(k + " – qty & part no." in s)) return;            // only the part columns
       const pn = String(s[k + " – qty & part no."] || "").trim();
-      if (s[k] === "✓" || (s[k] !== "X" && pn)) add(s["Matrícula"], { d: asDate_(s["Date"]), part: k, detail: pn, where: s["Workshop / mechanic"], cost: null, src: "Supervisor app" });
+      if (s[k] === "✓" || (s[k] !== "X" && pn)) add(s["Matrícula"], { job: "SR-" + s["Submission ID"], d: asDate_(s["Date"]), part: k, detail: pn, where: s["Workshop / mechanic"], cost: null, src: "Supervisor app" });
     });
     tyreLines_(s).forEach(function (l) {
       const m = l.match(/^(Tyre [^:]+): (.*)$/);
-      add(s["Matrícula"], { d: asDate_(s["Date"]), part: m ? m[1] : l, detail: m ? m[2] : "", where: s["Workshop / mechanic"], cost: null, src: "Supervisor app" });
+      add(s["Matrícula"], { job: "SR-" + s["Submission ID"], d: asDate_(s["Date"]), part: m ? m[1] : l, detail: m ? m[2] : "", where: s["Workshop / mechanic"], cost: null, src: "Supervisor app" });
     });
   });
   const cur = esc_(state.set["Currency"] || "MZN");
@@ -2540,21 +2542,24 @@ function tab5Html_(ss, state, sites, title, year, onlyReg) {
     body += '<tr><td colspan="6" style="background:#e8eef4;font-weight:bold">' + esc_(v.reg) + ' <span class="sm">' + esc_(v.make) + " · " + b.jobs.length + " job" + (b.jobs.length === 1 ? "" : "s") +
       " · " + b.lines.length + " part line" + (b.lines.length === 1 ? "" : "s") + "</span></td></tr>";
     jobCount += b.jobs.length;
-    if (b.jobs.length) {
-      body += '<tr><td colspan="6" class="sm" style="font-weight:bold;padding-top:4px">Jobs done</td></tr>';
-      b.jobs.forEach(function (j) {
-        const lines = j.work ? j.work.split("\n").map(function (x) { return x.trim(); }).filter(String) : [];
-        body += '<tr><td style="white-space:nowrap">' + (j.d ? d2_(j.d) : "") + '</td><td colspan="2"><b>' + esc_(j.type || "Work") + "</b>" + (j.km ? ' <span class="sm">· ' + fmtNum_(num_(j.km)) + " km</span>" : "") +
-          (lines.length ? "<br>" + lines.map(esc_).join("<br>") : "") + "</td><td>" + esc_(j.where || "") + '</td><td class="sm">' + esc_(j.src) + '</td><td class="n sm">' + (j.cost ? "job " + fmtNum_(j.cost) : "") + "</td></tr>";
-      });
-      if (b.lines.length) body += '<tr><td colspan="6" class="sm" style="font-weight:bold;padding-top:4px">Parts used</td></tr>';
-    }
     const vt = { n: 0, un: 0, wj: 0, cost: 0 };
-    b.lines.forEach(function (l) {
+    const partRow = function (l, under) {
       vt.n++; if (l.cost) vt.cost += l.cost; else if (l.wholeJob) vt.wj++; else if (!l.costedJob) vt.un++;
-      body += "<tr><td style=\"white-space:nowrap\">" + (l.d ? d2_(l.d) : "") + "</td><td>" + esc_(l.part) + "</td><td>" + esc_(l.detail) + "</td><td>" + esc_(l.where || "") +
-        '</td><td class="sm">' + esc_(l.src) + '</td><td class="n">' + (l.cost ? fmtNum_(l.cost) + (l.jobCost ? ' <span class="sm">job parts</span>' : "") : l.wholeJob > 0 ? '<span class="sm">whole job ' + fmtNum_(l.wholeJob) + "</span>" : "") + "</td></tr>";
+      const price = l.cost ? fmtNum_(l.cost) + (l.jobCost ? ' <span class="sm">job parts</span>' : "") : l.wholeJob > 0 ? '<span class="sm">whole job ' + fmtNum_(l.wholeJob) + "</span>" : '<span class="sm grey">–</span>';
+      return under
+        ? '<tr class="pl"><td></td><td style="padding-left:14px">· ' + esc_(l.part) + "</td><td>" + esc_(l.detail) + '</td><td></td><td></td><td class="n">' + price + "</td></tr>"
+        : '<tr><td style="white-space:nowrap">' + (l.d ? d2_(l.d) : "") + "</td><td>" + esc_(l.part) + "</td><td>" + esc_(l.detail) + "</td><td>" + esc_(l.where || "") + '</td><td class="sm">' + esc_(l.src) + '</td><td class="n">' + price + "</td></tr>";
+    };
+    const ids = {}; b.jobs.forEach(function (j) { if (j.id) ids[j.id] = 1; });
+    b.jobs.forEach(function (j) {
+      const lines = j.work ? j.work.split("\n").map(function (x) { return x.trim(); }).filter(String) : [];
+      const mine = b.lines.filter(function (l) { return l.job && l.job === j.id; });
+      body += '<tr class="job"><td style="white-space:nowrap"><b>' + (j.d ? d2_(j.d) : "") + '</b></td><td colspan="2"><b>' + esc_(j.type || "Work") + "</b>" + (j.km ? ' <span class="sm">· ' + fmtNum_(num_(j.km)) + " km</span>" : "") +
+        (lines.length ? '<br><span class="sm">' + lines.map(esc_).join("<br>") + "</span>" : "") + "</td><td>" + esc_(j.where || "") + '</td><td class="sm">' + esc_(j.src) + '</td><td class="n"><b>' + (j.cost ? fmtNum_(j.cost) : "") + "</b>" + (j.cost ? '<br><span class="sm">whole job</span>' : "") + "</td></tr>";
+      mine.forEach(function (l) { body += partRow(l, true); });
     });
+    const loose = b.lines.filter(function (l) { return !l.job || !ids[l.job]; });
+    if (loose.length) { body += '<tr><td colspan="6" class="sm" style="font-weight:bold;padding-top:4px">Other parts</td></tr>'; loose.forEach(function (l) { body += partRow(l, false); }); }
     body += sumRow("Total " + esc_(v.reg), vt, "#f2f5f8");
     count += vt.n; uncosted += vt.un; whole += vt.wj; total += vt.cost;
     siteTot.n += vt.n; siteTot.un += vt.un; siteTot.wj += vt.wj; siteTot.cost += vt.cost;
@@ -2565,7 +2570,7 @@ function tab5Html_(ss, state, sites, title, year, onlyReg) {
   return pageHead_("Jobs & parts used" + (y ? " " + y : "") + " – " + title, jobCount + " job" + (jobCount === 1 ? "" : "s") + " · " + count + " part lines · parts total " + fmtNum_(total) + " " + cur + " · by depot, then vehicle · Tab 5", ss) +
     "<table><tr><th>Date</th><th>Job / part</th><th>Qty / part no.</th><th>Workshop</th><th>From</th><th class=n>Cost " + cur + "</th></tr>" +
     (body || '<tr><td colspan="6" class="grey">No jobs or parts recorded' + (y ? " in " + y : "") + "</td></tr>") + "</table>" +
-    '<div class="key">Most recent first. Each vehicle shows its jobs done first (with the whole job cost, not added to the totals), then the parts used. Totals are parts costs.</div>' +
+    '<div class="key">Most recent first. Each job is shown with its parts and prices underneath. The bold figure on a job is the whole job cost (parts, labour and other) and is not added to the totals. Totals are parts costs.</div>' +
     (uncosted || whole ? '<div class="key">Totals are parts costs only. A workshop job\'s parts cost is one figure for the whole job, shown on its first line ("job parts"). Older imported reports only have one figure for the whole job, parts and labour together ("whole job"), so it is shown but not added to the parts total. Lines "not yet costed" get a price when accounts enter the job cost.</div>' : "");
 }
 
