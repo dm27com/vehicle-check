@@ -472,7 +472,7 @@ function onEdit(e) { dataChanged_(); }   // someone typed in the Sheet
 function readyKey_(kind, secret) {
   const day = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyyMMdd");   // "days to go" etc. change at midnight
   const h = secret ? Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_1, String(secret))).slice(0, 16) : "all";
-  return kind + ":" + h + ":" + dataVer_() + ":" + day + ":r46";   // r42: bump when report layouts change, so old ready-made copies are not served
+  return kind + ":" + h + ":" + dataVer_() + ":" + day + ":r47";   // r42: bump when report layouts change, so old ready-made copies are not served
 }
 function cachePut_(key, str) {   // a cache value is limited to 100 KB, so long text is stored in pieces
   try {
